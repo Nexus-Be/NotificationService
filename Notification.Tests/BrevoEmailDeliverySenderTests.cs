@@ -11,6 +11,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using Notification.Application.Interfaces;
 using Notification.Application.Services.Deliveries;
+using Notification.Application.Services.Email;
 using Notification.Infrastructure;
 using Notification.Infrastructure.Services.Email;
 using Xunit;
@@ -186,6 +187,35 @@ public sealed class BrevoEmailDeliverySenderTests
         Assert.Contains("&lt;b&gt;Hoang&lt;/b&gt;", captured.HtmlBody);
         Assert.Contains("654321", captured.HtmlBody);
         Assert.Contains("10 minutes", captured.HtmlBody);
+        Assert.Contains("One-Time Verification Code", captured.HtmlBody);
+    }
+
+    [Theory]
+    [InlineData("registration", "Registration", "ACCOUNT VERIFICATION")]
+    [InlineData("password_reset", "Password reset", "PASSWORD RESET")]
+    [InlineData("seller_registration", "Seller registration", "SELLER ONBOARDING")]
+    public void OtpEmailContentBuilder_BuildDispatch_RendersBrandedHtmlWithUtcAndEscaping(
+        string purpose,
+        string expectedSubjectFragment,
+        string expectedBadge)
+    {
+        var issuedAt = new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero);
+        var expiresAt = issuedAt.AddMinutes(5);
+
+        var (subject, htmlBody) = OtpEmailContentBuilder.BuildDispatch(
+            "<script>Hoang</script>",
+            "849201",
+            purpose,
+            issuedAt,
+            expiresAt);
+
+        Assert.Contains(expectedSubjectFragment, subject);
+        Assert.Contains(expectedBadge, htmlBody);
+        Assert.Contains("&lt;script&gt;Hoang&lt;/script&gt;", htmlBody);
+        Assert.DoesNotContain("<script>", htmlBody);
+        Assert.Contains("849201", htmlBody);
+        Assert.Contains("5 minutes", htmlBody);
+        Assert.Contains("2026-11-29 10:05:00 UTC", htmlBody);
     }
 
     [Fact]

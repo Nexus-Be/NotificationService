@@ -61,7 +61,7 @@ public sealed class BrevoEmailSenderService : IEmailService, IEmailSenderService
         string purpose,
         CancellationToken cancellationToken = default)
     {
-        var (subject, htmlBody) = OtpEmailContentBuilder.Build(fullName, otp, expiresInMinutes, purpose);
+        var (subject, htmlBody) = Notification.Application.Services.Email.OtpEmailContentBuilder.Build(fullName, otp, expiresInMinutes, purpose);
         return await SendEmailAsync(toEmail, subject, htmlBody, cancellationToken);
     }
 
