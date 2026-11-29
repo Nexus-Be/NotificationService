@@ -5,7 +5,7 @@ Tạo một bản ghi thông báo in-app cho người nhận xác định. Calle
 ## Xác thực
 
 - Backend key `X-Internal-Service-Key` hợp lệ hoặc vai trò `service`, `admin`, `staff` theo cơ chế hiện có.
-- Auction scoped JWT HS256: `iss=auction-service`, `aud=nexus-auction-notifications`, `sub` là service user ID đã cấu hình, `scope=auction.notifications.write`. JWT Auction chỉ được gửi năm trạng thái: `AuctionStarted/PendingApproval|Scheduled` cho Seller, `AuctionWon/AwaitingSellerApproval` cho Buyer, `AuctionDeposit/Failed|Lost` cho Buyer. Payload phải có `auctionId`, `type`, `audience`, `status` tương ứng.
+- Auction scoped JWT HS256: `iss=auction-service`, `aud=nexus-auction-notifications`, `sub` là service user ID đã cấu hình, `scope=auction.notifications.write`. JWT Auction chỉ được gửi sáu trạng thái: `AuctionStarted/PendingApproval|Scheduled` cho Seller, `AuctionWon/AwaitingSellerApproval` cho Buyer, `AuctionDeposit/Failed|Lost|OnHold` cho Buyer. Payload phải có `auctionId`, `type`, `audience`, `status` tương ứng.
 - Thiếu/sai token: 401; danh tính header giả không được tin trong Production. Không nới quyền cho token Auction sang email OTP, tài khoản hoặc ví.
 
 ## Request
@@ -21,7 +21,7 @@ Tạo một bản ghi thông báo in-app cho người nhận xác định. Calle
 }
 ```
 
-`payload` là chuỗi JSON được lưu vào cột `jsonb`; FE đọc lại và parse JSON. PostgreSQL có thể chuẩn hóa khoảng trắng/thứ tự khóa, nên hợp đồng giữ **giá trị JSON**, không bảo đảm byte-for-byte giống request. `sourceEventId` của Auction phải là GUID khác rỗng. `AuctionWon/AwaitingSellerApproval` chỉ báo đang chờ Seller; `AuctionDeposit/Failed` chỉ gửi sau khi nguồn xác nhận hoàn cọc, còn `AuctionDeposit/Lost` báo sẽ hoàn theo quy định.
+`payload` là chuỗi JSON được lưu vào cột `jsonb`; FE đọc lại và parse JSON. PostgreSQL có thể chuẩn hóa khoảng trắng/thứ tự khóa, nên hợp đồng giữ **giá trị JSON**, không bảo đảm byte-for-byte giống request. `sourceEventId` của Auction phải là GUID khác rỗng. `AuctionWon/AwaitingSellerApproval` chỉ báo đang chờ Seller; `AuctionDeposit/Failed` chỉ gửi sau khi nguồn xác nhận hoàn cọc; `AuctionDeposit/Lost` báo sẽ hoàn theo quy định; `AuctionDeposit/OnHold` dành cho người về nhì khi cọc đang tạm giữ và còn cơ hội mua lại. Notification lưu `title` và `body` do Auction gửi, không tự xác định thứ hạng hoặc tình trạng cọc.
 
 ## Response, replay và lưu trữ
 

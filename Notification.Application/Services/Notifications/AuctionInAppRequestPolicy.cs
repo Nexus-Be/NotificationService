@@ -30,7 +30,8 @@ public static class AuctionInAppRequestPolicy
                      ("AuctionStarted", "seller", "Scheduled") or
                      ("AuctionWon", "buyer", "AwaitingSellerApproval") or
                      ("AuctionDeposit", "buyer", "Failed") or
-                     ("AuctionDeposit", "buyer", "Lost")))
+                     ("AuctionDeposit", "buyer", "Lost") or
+                     ("AuctionDeposit", "buyer", "OnHold")))
                 throw Invalid();
         }
         catch (JsonException) { throw Invalid(); }

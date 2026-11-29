@@ -95,6 +95,7 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
     [InlineData("AuctionWon", "AwaitingSellerApproval", "buyer")]
     [InlineData("AuctionDeposit", "Failed", "buyer")]
     [InlineData("AuctionDeposit", "Lost", "buyer")]
+    [InlineData("AuctionDeposit", "OnHold", "buyer")]
     public async Task AuctionScopedInApp_AcceptsCallerPayloadAndReplaysOnce(
         string type, string status, string audience)
     {
