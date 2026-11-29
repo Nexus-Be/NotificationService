@@ -12,6 +12,7 @@ bld/
 [Oo]bj/
 [Ll]og/
 [Ll]ogs/
+Notification.Tests/TestResults/
 
 ## Visual Studio cache/options directory
 .vs/
