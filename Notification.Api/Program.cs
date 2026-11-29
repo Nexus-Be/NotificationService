@@ -32,13 +32,13 @@ app.UseServiceDefaults();
 app.UseAuthentication();
 app.UseAuthorization();
 
-// Automatically apply database migrations on startup if relational DB is available
+// Shared databases are migrated through a reviewed procedure, never by default on startup.
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     try
     {
-        if (builder.Configuration.GetValue("DatabaseInitialization:ApplyMigrationsOnStartup", true) && db.Database.IsRelational())
+        if (builder.Configuration.GetValue("DatabaseInitialization:ApplyMigrationsOnStartup", false) && db.Database.IsRelational())
         {
             db.Database.Migrate();
         }

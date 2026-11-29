@@ -3,14 +3,39 @@ namespace Notification.Tests;
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Moq;
+using Notification.Application.Interfaces;
 using Notification.Application.Services.Deliveries;
+using Notification.Infrastructure;
 using Notification.Infrastructure.Services.Email;
 using Xunit;
 
 public sealed class ResendEmailDeliverySenderTests
 {
+    [Theory]
+    [InlineData("EMAIL_PROVIDER")]
+    [InlineData("EmailProvider")]
+    public void DependencyInjection_SelectsResendForConfiguredProvider(string providerKey)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:DefaultConnection"] = "Host=localhost;Database=notification_test;Username=test;Password=test",
+            [providerKey] = "Resend",
+            ["RESEND_API_KEY"] = "test-key",
+            ["RESEND_FROM_EMAIL"] = "noreply@example.test"
+        }).Build();
+        var services = new ServiceCollection().AddLogging().AddInfrastructureServices(configuration);
+        using var provider = services.BuildServiceProvider();
+
+        Assert.IsType<ResendEmailDeliverySender>(provider.GetRequiredService<IEmailDeliverySender>());
+        Assert.IsType<MailKitEmailSenderService>(provider.GetRequiredService<IEmailService>());
+        Assert.IsType<MailKitEmailSenderService>(provider.GetRequiredService<IEmailSenderService>());
+        Assert.Equal("test-key", provider.GetRequiredService<IOptionsMonitor<ResendOptions>>().CurrentValue.ApiKey);
+    }
+
     [Fact]
     public async Task Retry_UsesSameIdempotencyKey_AndKeepsProviderId()
     {

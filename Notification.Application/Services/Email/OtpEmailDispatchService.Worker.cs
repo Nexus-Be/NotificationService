@@ -1,6 +1,5 @@
 namespace Notification.Application.Services.Email;
 
-using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -58,14 +57,12 @@ public sealed partial class OtpEmailDispatchService
                 if (remaining < budget) budget = remaining;
                 using var timeout = new CancellationTokenSource(budget,time);
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken,timeout.Token);
-                var title = claim.Purpose switch
-                {
-                    "password_reset" => "Nexus - Password reset verification code",
-                    "seller_registration" => "Nexus - Seller registration verification code",
-                    _ => "Nexus - Registration verification code"
-                };
-                var body = $"<p>Hello {WebUtility.HtmlEncode(payload.FullName)},</p><p>Your verification code: <strong>{WebUtility.HtmlEncode(payload.Code)}</strong>.</p>" +
-                    $"<p>Purpose: {WebUtility.HtmlEncode(claim.Purpose)}. Expires at {claim.ExpiresAt:yyyy-MM-dd HH:mm:ss} UTC.</p>";
+                var (title, body) = OtpEmailContentBuilder.BuildDispatch(
+                    payload.FullName,
+                    payload.Code,
+                    claim.Purpose,
+                    claim.IssuedAt,
+                    claim.ExpiresAt);
                 result = await sender.SendAsync(new(claim.Id,claim.Recipient,title,body),linked.Token);
             }
         }
