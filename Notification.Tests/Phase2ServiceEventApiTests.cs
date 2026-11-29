@@ -130,6 +130,55 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task WalletTopup_PersistsPrivateInAppReplayAndConflict()
+    {
+        var r = Topup();
+        var response = await _http.PostAsJsonAsync(Route("wallet-topups"), r);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = (await response.Content.ReadFromJsonAsync<ServiceEventResponse>())!;
+        Assert.False(result.IsReplay);
+        Assert.Equal(r.SourceEventId, result.SourceEventId);
+        await using var db = Db();
+        var n = await db.Notifications.SingleAsync();
+        Assert.Equal(result.NotificationId, n.Id);
+        Assert.Equal(r.RecipientUserId, n.UserId);
+        Assert.Equal(NotificationType.WalletTopup, n.NotificationType);
+        Assert.Contains("500.000 VND", n.Body!);
+        Assert.Contains(r.TopupId.ToString(), n.Payload!);
+        Assert.Contains(r.TransactionId.ToString(), n.Payload!);
+        Assert.Single(await db.NotificationDeliveries.ToListAsync());
+        Assert.Equal(ChannelType.InApp, (await db.NotificationDeliveries.SingleAsync()).ChannelCode);
+        Assert.Equal(AuditAction.ServiceEventAccepted, (await db.AuditLogs.SingleAsync()).Action);
+
+        // Replay with a new traceId and equivalent timezone offset returns 200 isReplay=true and same notificationId.
+        var replay = await _http.PostAsJsonAsync(Route("wallet-topups"), r with
+            { TraceId = "00-11111111111111111111111111111111-2222222222222222-01", ConfirmedAt = r.ConfirmedAt.ToOffset(TimeSpan.FromHours(7)) });
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        var replayResult = (await replay.Content.ReadFromJsonAsync<ServiceEventResponse>())!;
+        Assert.True(replayResult.IsReplay);
+        Assert.Equal(result.NotificationId, replayResult.NotificationId);
+
+        // Modified business fields with same sourceEventId return 409 Conflict.
+        foreach (var conflict in new[]
+        {
+            r with { Amount = r.Amount + 1000 },
+            r with { RecipientUserId = Guid.NewGuid() },
+            r with { TopupId = Guid.NewGuid() },
+            r with { TransactionId = Guid.NewGuid() },
+            r with { ConfirmedAt = r.ConfirmedAt.AddSeconds(1) }
+        })
+            Assert.Equal(HttpStatusCode.Conflict, (await _http.PostAsJsonAsync(Route("wallet-topups"), conflict)).StatusCode);
+
+        // Soft-deleted receipt still replays cleanly without creating a second row.
+        n.IsDeleted = true;
+        await db.SaveChangesAsync();
+        var afterDelete = await _http.PostAsJsonAsync(Route("wallet-topups"), r);
+        Assert.Equal(HttpStatusCode.OK, afterDelete.StatusCode);
+        Assert.True((await afterDelete.Content.ReadFromJsonAsync<ServiceEventResponse>())!.IsReplay);
+        Assert.Single(await db.Notifications.IgnoreQueryFilters().ToListAsync());
+    }
+
+    [PostgresFact]
     public async Task ConcurrentReplayConflictAndDeletedReceiptAreStable()
     {
         var r = Withdrawal("Completed");
@@ -170,7 +219,7 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
     [PostgresFact]
     public async Task WalletAuthenticationDoesNotAcceptAnonymousForgedOrAuctionIdentity()
     {
-        foreach (var endpoint in new[] { "withdrawal-events", "auction-deposits" })
+        foreach (var endpoint in new[] { "withdrawal-events", "auction-deposits", "wallet-topups" })
         {
             _http.DefaultRequestHeaders.Remove("X-Internal-Service-Key");
             Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route(endpoint), Withdrawal("Approved"))).StatusCode);
@@ -185,6 +234,7 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         _http.DefaultRequestHeaders.Remove("X-Internal-Service-Key");
         _http.DefaultRequestHeaders.Authorization = AuctionServiceTestToken.Create();
         Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route("withdrawal-events"), Withdrawal("Approved"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route("wallet-topups"), Topup())).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("auction-deposits"), Deposit("Held"))).StatusCode);
     }
 
@@ -202,6 +252,16 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         var json = JsonSerializer.SerializeToNode(dep, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         json["auctionTitle"] = "Unexpected Auction field";
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("auction-deposits"), json)).StatusCode);
+        var topup = Topup();
+        foreach (var r in new[] { topup with { SourceEventId = "" }, topup with { SourceEventId = new string('x', 256) },
+            topup with { SourceEventId = "bad\nkey" }, topup with { TopupId = Guid.Empty }, topup with { TransactionId = Guid.Empty },
+            topup with { RecipientUserId = Guid.Empty }, topup with { Amount = 0 }, topup with { Amount = -100 },
+            topup with { Currency = "USD" }, topup with { ConfirmedAt = default },
+            topup with { TraceId = new string('t', 101) }, topup with { TraceId = "bad\ttrace" } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("wallet-topups"), r)).StatusCode);
+        var topupJson = JsonSerializer.SerializeToNode(topup, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        topupJson["unexpectedField"] = true;
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("wallet-topups"), topupJson)).StatusCode);
         await using var db = Db();
         Assert.Empty(await db.Notifications.ToListAsync());
     }
@@ -272,7 +332,7 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         var response = await _http.GetAsync("/swagger/v1/swagger.json");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        foreach (var route in new[] { "withdrawal-events", "auction-deposits", "in-app" })
+        foreach (var route in new[] { "withdrawal-events", "auction-deposits", "wallet-topups", "in-app" })
             Assert.True(json.RootElement.GetProperty("paths").GetProperty(Route(route)).TryGetProperty("post", out _));
     }
 
@@ -283,6 +343,7 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         {
             _app!.Configuration["WalletNotificationAuth:ServiceKey"] = value;
             Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route("withdrawal-events"), Withdrawal("Approved"))).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route("wallet-topups"), Topup())).StatusCode);
         }
         await using var db = Db();
         Assert.Empty(await db.Notifications.ToListAsync());
@@ -352,6 +413,12 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         Guid.NewGuid(), Guid.NewGuid(), status, DateTimeOffset.UtcNow, "Lý do được phép hiển thị", "BANK-TEST", "phase2");
     private static WalletDepositEventRequest Deposit(string status) => new($"hold:{Guid.NewGuid():D}:{status}",
         Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), Guid.NewGuid(), status, 500000, "VND", DateTimeOffset.UtcNow, "phase2");
+    private static WalletTopupEventRequest Topup()
+    {
+        var topupId = Guid.NewGuid();
+        return new($"wallet-topup:{topupId:D}:succeeded", topupId, Guid.NewGuid(), Guid.NewGuid(),
+            500000, "VND", DateTimeOffset.UtcNow, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    }
     private AppDbContext Db() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(_connection).Options);
     private static string Route(string endpoint) => "/api/v1/notifications/" + endpoint;
 }
