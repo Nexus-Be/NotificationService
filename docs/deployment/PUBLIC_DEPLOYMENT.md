@@ -51,7 +51,7 @@ OTP has its own worker. When `OtpWorker__Enabled=false`, it does not claim DB jo
 
 1. Select an existing VPS/container platform and provide access through its authenticated session or configured SSH profile. Record the target and branch/commit; do not invent a host, URL or paid plan.
 2. Build the Dockerfile at repository root, configure the private runtime values, and map the platform's HTTPS ingress to container port 8007.
-3. Keep the database migration flag false. Use an approved DB; a local fixture run is not approval to migrate or reset a shared database.
+3. Keep the database migration flag false. Production ignores startup migration even if the flag is mistakenly enabled; apply reviewed migrations separately. Use an approved DB; a local fixture run is not approval to migrate or reset a shared database.
 4. Check the real HTTPS URL: `/health` and especially `/health/ready`. Readiness must report ready, not merely that a process exists.
 5. Check `/api/v1/notifications/me` without credentials and with forged identity headers: neither may expose a user's notifications.
 6. Check a legitimate User JWT, the dedicated Auction/Wallet credentials, and each generic caller identity through the actual route used by its owner.

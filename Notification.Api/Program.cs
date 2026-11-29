@@ -38,7 +38,12 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     try
     {
-        if (builder.Configuration.GetValue("DatabaseInitialization:ApplyMigrationsOnStartup", false) && db.Database.IsRelational())
+        var applyMigrationsOnStartup = builder.Configuration.GetValue("DatabaseInitialization:ApplyMigrationsOnStartup", false);
+        if (applyMigrationsOnStartup && app.Environment.IsProduction())
+        {
+            app.Logger.LogWarning("Startup migrations are disabled in Production; use the reviewed migration procedure.");
+        }
+        else if (applyMigrationsOnStartup && db.Database.IsRelational())
         {
             db.Database.Migrate();
         }
