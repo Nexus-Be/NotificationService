@@ -103,7 +103,7 @@ public sealed class AuctionStartApiIntegrationTests : IAsyncLifetime
         Assert.True(await Process()); Assert.True(await Process()); Assert.False(await Process()); Assert.Empty(_sender.Messages); Assert.Equal(2,_push.Messages.Count);
         Assert.All(_push.Messages,m => { Assert.Equal(r.SellerUserId,m.UserId); Assert.Equal(accepted.NotificationId,m.NotificationId); Assert.Contains("được kích hoạt lúc",m.Body); Assert.Contains("tại lần kích hoạt",m.Body); Assert.DoesNotContain("đang diễn ra",m.Body); Assert.DoesNotContain("giao hàng",m.Body); });
         var item = Assert.Single((await Inbox(r.SellerUserId.Value)).Items); Assert.Empty((await Inbox(other)).Items); Assert.Contains("<b>Product</b>",item.Body); Assert.DoesNotContain(r.SellerUserId.ToString()!,item.Payload);
-        using var payload = JsonDocument.Parse(item.Payload!); Assert.Equal("AuctionStarted",payload.RootElement.GetProperty("type").GetString()); Assert.Equal("Seller",payload.RootElement.GetProperty("audience").GetString()); Assert.Equal("Active",payload.RootElement.GetProperty("auctionStatus").GetString());
+        using var payload = JsonDocument.Parse(item.Payload!); Assert.Equal("AuctionStarted",payload.RootElement.GetProperty("type").GetString()); Assert.Equal("seller",payload.RootElement.GetProperty("audience").GetString()); Assert.Equal("Active",payload.RootElement.GetProperty("auctionStatus").GetString());
         await using var db = Db(); Assert.Single(await db.AuctionStartDispatches.ToListAsync()); Assert.False(db.Database.HasPendingModelChanges()); var audit = Assert.Single(await db.AuditLogs.Where(x => x.Action == AuditAction.AuctionStartAccepted).ToListAsync()); Assert.DoesNotContain(r.AuctionTitle,audit.NewValues);
     }
 

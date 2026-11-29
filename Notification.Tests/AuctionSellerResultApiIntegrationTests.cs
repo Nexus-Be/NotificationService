@@ -170,13 +170,17 @@ public sealed class AuctionSellerResultApiIntegrationTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task HiddenReceipt_RetainsAllOutcomeIdentityKeys()
+    public async Task HiddenReceipt_ReplaysBySourceEvent_ReplacementCanReuseAuctionAndResult()
     {
         var r = Request(); var result = await Accept(r);
         await using(var db = Db()) { await db.AuctionSellerResultDispatches.ExecuteUpdateAsync(s => s.SetProperty(x => x.IsDeleted,true)); await db.Notifications.Where(x => x.Id == result.NotificationId).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsDeleted,true)); }
         Assert.True((await Accept(r)).IsReplay);
-        foreach(var alias in new[] { Request() with { AuctionId = r.AuctionId },Request() with { ResultId = r.ResultId },Request() with { WinningBidId = r.WinningBidId },Request() with { OrderId = r.OrderId },Request(true) with { AuctionId = r.AuctionId } })
-        { var e = await Assert.ThrowsAsync<DomainException>(() => Accept(alias)); Assert.Equal("AUCTION_SELLER_RESULT_ALREADY_NOTIFIED",e.ErrorCode); }
+        var replacement = r with { SourceEventId = Guid.NewGuid(), WinningBidId = Guid.NewGuid(),
+            WinnerUserId = Guid.NewGuid(), OrderId = Guid.NewGuid() };
+        var next = await Accept(replacement);
+        Assert.NotEqual(result.NotificationId, next.NotificationId);
+        await using var verify = Db(); Assert.Equal(2, await verify.AuctionSellerResultDispatches.IgnoreQueryFilters()
+            .CountAsync(x => x.AuctionId == r.AuctionId && x.ResultId == r.ResultId));
     }
 
     [PostgresFact]
@@ -187,11 +191,13 @@ public sealed class AuctionSellerResultApiIntegrationTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task ConcurrentConflictingOutcomes_OneInitialResultPerAuction()
+    public async Task DistinctSourceEventsCanDescribeSameAuctionResult()
     {
-        var winner = Request(); var noBids = Request(true) with { AuctionId = winner.AuctionId,ResultId = winner.ResultId,SellerUserId = winner.SellerUserId };
-        var statuses = await Task.WhenAll(new[] { winner,noBids }.Select(async r => { try { await Accept(r); return 200; } catch(DomainException e) { Assert.Equal("AUCTION_SELLER_RESULT_ALREADY_NOTIFIED",e.ErrorCode); return e.StatusCode; } }));
-        Assert.Single(statuses,x => x == 200); Assert.Single(statuses,x => x == 409); await using var db = Db(); Assert.Single(await db.AuctionSellerResultDispatches.ToListAsync());
+        var first = Request(); var replacement = first with { SourceEventId = Guid.NewGuid(),
+            WinningBidId = Guid.NewGuid(), WinnerUserId = Guid.NewGuid(), OrderId = Guid.NewGuid() };
+        var responses = await Task.WhenAll(Accept(first), Accept(replacement));
+        Assert.All(responses, response => Assert.False(response.IsReplay));
+        await using var db = Db(); Assert.Equal(2, await db.AuctionSellerResultDispatches.CountAsync());
     }
 
     [PostgresFact]

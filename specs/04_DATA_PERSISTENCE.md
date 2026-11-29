@@ -1,5 +1,7 @@
 # 04 — MÔ HÌNH THỰC THỂ & CƠ SỞ DỮ LIỆU (NOTIFICATION SERVICE DATA PERSISTENCE)
 
+> Cập nhật Auction 28/11/2026: migration `AllowAuctionWinnerReplacementNotifications` đổi unique index của AuctionWinnerDispatch và AuctionSellerResultDispatch trên auction/result/bid/order thành index thường; PK `sourceEventId` và unique `NotificationId` vẫn giữ. Xem [`AUCTION_NOTIFICATION_2026-11-28.md`](../docs/integrations/AUCTION_NOTIFICATION_2026-11-28.md). Các đoạn unique cũ bên dưới là lịch sử, chưa được áp dụng lên Neon trong lượt này.
+
 > **Trạng thái triển khai (2026-10-24):** ⚠️ MỘT PHẦN — 10 DbSet ↔ 13 bảng đã tạo bằng migration, nhưng **5 entity chưa từng được ghi** và consumer duy nhất **không inject DbContext**.
 > **Nguồn sự thật:** code (`Notification.Infrastructure/Persistence/AppDbContext.cs:8-36`, `Notification.Infrastructure/Migrations/20261024103253_InitialNotificationSchema.cs`).
 > **Cập nhật lần cuối:** 2026-10-24.

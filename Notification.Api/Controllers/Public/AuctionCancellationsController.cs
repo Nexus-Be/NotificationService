@@ -13,7 +13,7 @@ public sealed class AuctionCancellationsController(IAuctionCancellationService s
 {
     /// <summary>Accepts a cancellation notification for one verified affected recipient after source commit.</summary>
     [HttpPost]
-    [RequireRole("service", "admin")]
+    [RequireAuctionTokenOrRole("service", "admin")]
     [RequestSizeLimit(16384)]
     [ProducesResponseType(typeof(AuctionCancellationResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> Create([FromBody] CreateAuctionCancellationRequest request, CancellationToken ct) => Ok(await service.CreateAsync(request, ct));

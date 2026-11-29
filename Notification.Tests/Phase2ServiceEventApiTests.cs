@@ -90,6 +90,74 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
     }
 
     [PostgresTheory]
+    [InlineData("AuctionStarted", "PendingApproval", "seller")]
+    [InlineData("AuctionStarted", "Scheduled", "seller")]
+    [InlineData("AuctionWon", "AwaitingSellerApproval", "buyer")]
+    [InlineData("AuctionDeposit", "Failed", "buyer")]
+    [InlineData("AuctionDeposit", "Lost", "buyer")]
+    public async Task AuctionScopedInApp_AcceptsCallerPayloadAndReplaysOnce(
+        string type, string status, string audience)
+    {
+        _http.DefaultRequestHeaders.Remove("X-Internal-Service-Key");
+        _http.DefaultRequestHeaders.Authorization = AuctionServiceTestToken.Create();
+        var eventId = Guid.NewGuid(); var userId = Guid.NewGuid(); var auctionId = Guid.NewGuid();
+        var request = new CreateInAppNotificationRequest(userId, "Auction update", "Auction details", type,
+            JsonSerializer.Serialize(new { type, auctionId, audience, status }), eventId);
+        var responses = await Task.WhenAll(Enumerable.Range(0, 4)
+            .Select(_ => _http.PostAsJsonAsync(Route("in-app"), request)));
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var ids = await Task.WhenAll(responses.Select(async response =>
+            (await response.Content.ReadFromJsonAsync<InAppNotificationItemResponse>())!.Id));
+        Assert.Single(ids.Distinct());
+        await using var db = Db();
+        var row = await db.Notifications.SingleAsync(n => n.SourceEventId == eventId);
+        Assert.Equal(userId, row.UserId); Assert.Equal(type, row.NotificationType!.Value.ToString());
+        using var payload = JsonDocument.Parse(row.Payload!);
+        Assert.Equal(type, payload.RootElement.GetProperty("type").GetString());
+        Assert.Equal(auctionId, payload.RootElement.GetProperty("auctionId").GetGuid());
+        Assert.Equal(audience, payload.RootElement.GetProperty("audience").GetString());
+        Assert.Equal(status, payload.RootElement.GetProperty("status").GetString());
+        Assert.Equal(1, await db.NotificationDeliveries.CountAsync(d => d.NotificationId == row.Id));
+    }
+
+    [PostgresFact]
+    public async Task AuctionScopedInApp_RejectsWrongScopeAndNonAuctionPayload()
+    {
+        _http.DefaultRequestHeaders.Remove("X-Internal-Service-Key");
+        var request = new CreateInAppNotificationRequest(Guid.NewGuid(), "Title", "Body", "AuctionWon",
+            JsonSerializer.Serialize(new { type = "AuctionWon", auctionId = Guid.NewGuid(), audience = "buyer" }), Guid.NewGuid());
+        _http.DefaultRequestHeaders.Authorization = AuctionServiceTestToken.Create("wrong.scope");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route("in-app"), request)).StatusCode);
+        _http.DefaultRequestHeaders.Authorization = AuctionServiceTestToken.Create();
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("in-app"),
+            request with { NotificationType = "OrderPaid" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("in-app"),
+            request with { Payload = "{}" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("in-app"),
+            request with { Payload = JsonSerializer.Serialize(new { type = "AuctionWon",
+                auctionId = Guid.NewGuid(), audience = "buyer", status = "Paid" }) })).StatusCode);
+        await using var db = Db(); Assert.Empty(await db.Notifications.ToListAsync());
+    }
+
+    [PostgresFact]
+    public async Task AuctionScopedJwt_ReachesEveryLegacyRoleProtectedAuctionRoute()
+    {
+        _http.DefaultRequestHeaders.Remove("X-Internal-Service-Key");
+        var routes = new[] { "auction-starts", "auction-seller-results", "auction-payment-timeouts",
+            "auction-seller-payment-timeouts", "auction-cancellations" };
+        foreach (var route in routes)
+        {
+            _http.DefaultRequestHeaders.Authorization = AuctionServiceTestToken.Create("wrong.scope");
+            Assert.Equal(HttpStatusCode.Unauthorized,
+                (await _http.PostAsJsonAsync(Route(route), new { })).StatusCode);
+            _http.DefaultRequestHeaders.Authorization = AuctionServiceTestToken.Create();
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await _http.PostAsJsonAsync(Route(route), new { })).StatusCode);
+        }
+        await using var db = Db(); Assert.Empty(await db.Notifications.ToListAsync());
+    }
+
+    [PostgresTheory]
     [InlineData("Approved")]
     [InlineData("Rejected")]
     [InlineData("Completed")]

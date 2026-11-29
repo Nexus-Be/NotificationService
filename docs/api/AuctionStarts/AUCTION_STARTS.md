@@ -1,5 +1,5 @@
 # Seller auction-start notification
-Status: VERIFIED backend — 2026-11-08; source/client/provider integration pending.
+Status: UPDATED 2026-11-28 — Auction scoped JWT supported; `payload.audience` is `seller` and `payload.auctionId` is preserved. Server integration pending.
 
 ## Objective/source boundary
 SRS UC-F4-05:source job activates Scheduled→Active at scheduled time and notifies Seller;cancelled auction must never activate. Implement Notification-side acceptance,not scheduling/eligibility/stock/auction mutation. REST only. Source confirms actual ownership/activation commit and current cancellation race,then retries immutable snapshot. Notification validates declared shape,not source truth. AuctionStatus canonical Active (source may map its Running domain state only after actual equivalent activation);not arbitrary Running/Cancelled/Scheduled here. Late historical activation notices never claim auction remains active or invite bidding.

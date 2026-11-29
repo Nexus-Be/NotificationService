@@ -62,7 +62,7 @@ public sealed class AuctionStartService(INotificationDbContext db,TimeProvider t
         {
             Id = Guid.NewGuid(),UserId = target,SourceEventId = eventId,TemplateId = template.Id,NotificationType = NotificationType.AuctionStarted,ChannelScope = ChannelScope.All,
             Title = TemplateRenderer.Render(template.SubjectTemplate,data,false,500),Body = TemplateRenderer.Render(template.BodyTemplate,data,false,4000),
-            Payload = JsonSerializer.Serialize(new { type = "AuctionStarted",audience = "Seller",auctionId = auction,scheduledStartAt = scheduled,startedAt = started,auctionEndsAt = ends,auctionStatus = "Active" }),
+            Payload = JsonSerializer.Serialize(new { type = "AuctionStarted",audience = "seller",auctionId = auction,scheduledStartAt = scheduled,startedAt = started,auctionEndsAt = ends,auctionStatus = "Active" }),
             IsInboxVisible = visible,IsRead = !visible,ReadAt = visible ? null : now,IsDeleted = hidden,DeletedAt = hidden ? now : null,
             Status = pushError is null ? NotificationStatus.Pending : NotificationStatus.Completed,CreatedAt = now,UpdatedAt = now
         };

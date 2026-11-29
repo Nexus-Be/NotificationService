@@ -33,7 +33,12 @@ public static class AuctionNotificationAuth
                             "/api/v1/notifications/auction-watchlist-bids", "/api/v1/notifications/auction-report-resolved",
                             "/api/v1/notifications/auction-deposits",
                             "/api/v1/notifications/auction-reserve-approval-needed",
-                            "/api/v1/notifications/auction-reserve-restriction" }.Contains(path, StringComparer.OrdinalIgnoreCase))
+                            "/api/v1/notifications/auction-reserve-restriction",
+                            "/api/v1/notifications/in-app", "/api/v1/notifications/auction-starts",
+                            "/api/v1/notifications/auction-seller-results",
+                            "/api/v1/notifications/auction-payment-timeouts",
+                            "/api/v1/notifications/auction-seller-payment-timeouts",
+                            "/api/v1/notifications/auction-cancellations" }.Contains(path, StringComparer.OrdinalIgnoreCase))
                         context.NoResult();
                     return Task.CompletedTask;
                 }

@@ -39,11 +39,8 @@ public sealed class AuctionWinnerService(INotificationDbContext db,TimeProvider 
         await Lock("winner-event:" + id.ToString("N"),cancellationToken);
         var old = await db.AuctionWinnerDispatches.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id,cancellationToken);
         if (old is not null) { if (old.RequestHash != proof) throw Conflict(); return await Response(old,true,cancellationToken); }
-        await Lock("winner-auction:" + auction.ToString("N"),cancellationToken);
-        await Lock("winner-result:" + result.ToString("N"),cancellationToken);
-        await Lock("winner-bid:" + bid.ToString("N"),cancellationToken);
-        if (await db.AuctionWinnerDispatches.IgnoreQueryFilters().AsNoTracking().AnyAsync(x => x.AuctionId == auction || x.ResultId == result || x.WinningBidId == bid,cancellationToken))
-            throw new DomainException("AUCTION_RESULT_ALREADY_NOTIFIED","Auction result already has a winner notification.",409);
+        // A replacement winner has a new source event but may share the auction and result IDs.
+        // The event ID is the replay key; the source owns the winner transition.
         var codes = new[] { "AUCTION_WINNER_EMAIL","AUCTION_WINNER_PUSH" }; var locale = "vi-VN";
         var templates = await db.NotificationTemplates.FromSqlInterpolated(
             $"SELECT * FROM \"NotificationTemplates\" WHERE \"Code\" = ANY ({codes}) AND \"Locale\" = {locale} AND \"IsActive\" = TRUE AND \"IsDeleted\" = FALSE ORDER BY \"Id\" FOR SHARE")

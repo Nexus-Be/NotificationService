@@ -408,20 +408,16 @@ namespace Notification.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AuctionId")
-                        .IsUnique();
+                    b.HasIndex("AuctionId");
 
                     b.HasIndex("NotificationId")
                         .IsUnique();
 
-                    b.HasIndex("OrderId")
-                        .IsUnique();
+                    b.HasIndex("OrderId");
 
-                    b.HasIndex("ResultId")
-                        .IsUnique();
+                    b.HasIndex("ResultId");
 
-                    b.HasIndex("WinningBidId")
-                        .IsUnique();
+                    b.HasIndex("WinningBidId");
 
                     b.ToTable("AuctionSellerResultDispatches");
                 });
@@ -503,17 +499,14 @@ namespace Notification.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AuctionId")
-                        .IsUnique();
+                    b.HasIndex("AuctionId");
 
                     b.HasIndex("NotificationId")
                         .IsUnique();
 
-                    b.HasIndex("ResultId")
-                        .IsUnique();
+                    b.HasIndex("ResultId");
 
-                    b.HasIndex("WinningBidId")
-                        .IsUnique();
+                    b.HasIndex("WinningBidId");
 
                     b.ToTable("AuctionWinnerDispatches");
                 });

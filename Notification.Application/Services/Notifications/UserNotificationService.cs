@@ -39,6 +39,9 @@ public sealed partial class UserNotificationService : IUserNotificationService
         if (string.IsNullOrWhiteSpace(request.Body))
             throw new ArgumentException("Notification body is required.");
 
+        if (request.SourceEventId == Guid.Empty)
+            throw new ArgumentException("Source event ID must not be empty.");
+
         if (ProductReportType(request.NotificationType) is { } reportType)
             return await CreateProductReportAsync(request, reportType, cancellationToken);
 
@@ -50,14 +53,23 @@ public sealed partial class UserNotificationService : IUserNotificationService
                 _ => NotificationPreferencePolicy.Parse<NotificationType>(request.NotificationType)
             };
 
-        if (request.SourceEventId.HasValue && request.SourceEventId.Value != Guid.Empty)
+        await using var transaction = request.SourceEventId.HasValue && _db.Database.IsRelational()
+            ? await _db.Database.BeginTransactionAsync(cancellationToken) : null;
+        if (transaction is not null)
+        {
+            var key = $"in-app:{request.SourceEventId!.Value:N}:{request.UserId:N}";
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 8029))", cancellationToken);
+        }
+
+        if (request.SourceEventId.HasValue)
         {
             var existing = await _db.Notifications
+                .IgnoreQueryFilters()
                 .AsNoTracking()
                 .FirstOrDefaultAsync(
                     n => n.SourceEventId == request.SourceEventId.Value
-                        && n.UserId == request.UserId
-                        && !n.IsDeleted && n.IsInboxVisible,
+                        && n.UserId == request.UserId && n.TemplateId == null,
                     cancellationToken);
 
             if (existing is not null)
@@ -126,6 +138,7 @@ public sealed partial class UserNotificationService : IUserNotificationService
         _db.Notifications.Add(record);
         _db.NotificationDeliveries.Add(delivery);
         await _db.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         return new InAppNotificationItemResponse(
             record.Id,

@@ -12,7 +12,7 @@ public sealed class AuctionPaymentTimeoutsController(IAuctionPaymentTimeoutServi
 {
     /// <summary>Accepts an overdue payment outcome after source cancellation and failure states are confirmed.</summary>
     [HttpPost]
-    [RequireRole("service","admin")]
+    [RequireAuctionTokenOrRole("service","admin")]
     [RequestSizeLimit(16384)]
     [ProducesResponseType(typeof(AuctionPaymentTimeoutResponse),StatusCodes.Status200OK)]
     public async Task<IActionResult> Create([FromBody] CreateAuctionPaymentTimeoutRequest request,CancellationToken ct) => Ok(await service.CreateAsync(request,ct));

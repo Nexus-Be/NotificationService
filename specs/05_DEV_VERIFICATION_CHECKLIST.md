@@ -1,5 +1,7 @@
 # 05 — DANH SÁCH KIỂM CHỨNG & NGHIỆM THU (NOTIFICATION SERVICE CHECKLIST)
 
+> Kiểm chứng Auction 28/11/2026: dùng [`AUCTION_NOTIFICATION_2026-11-28.md`](../docs/integrations/AUCTION_NOTIFICATION_2026-11-28.md) cho scoped JWT, ba thông báo `in-app` mới và winner thay thế. Các điều kiện unique auction/result ở các mốc cũ bên dưới là lịch sử, không còn là hợp đồng hiện tại.
+
 > **Trạng thái triển khai (2026-10-27):** ✅ ĐÃ HOÀN TẤT & NGHIỆM THU — Toàn bộ **7/7 test cases** trong `Notification.Tests` PASS 100%, biên dịch Release 0 error. Cả 2 controllers `NotificationsController` và `EmailController` hoạt động độc lập và sẵn sàng tiếp nhận request REST downstream từ ApiGateway hoặc gọi trực tiếp qua port `8007`.
 > **Nguồn sự thật:** code (`Notification.Tests/`, `Notification.Api/Controllers/`).
 > **Cập nhật lần cuối:** 2026-10-27.

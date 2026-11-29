@@ -41,13 +41,8 @@ public sealed class AuctionSellerResultService(INotificationDbContext db,TimePro
         await Lock("seller-result-event:" + eventId.ToString("N"),cancellationToken);
         var old = await db.AuctionSellerResultDispatches.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(x => x.Id == eventId,cancellationToken);
         if (old is not null) { if (old.RequestHash != hash) throw Conflict(); return await Response(old,true,cancellationToken); }
-        await Lock("seller-result-auction:" + auction.ToString("N"),cancellationToken);
-        await Lock("seller-result-result:" + result.ToString("N"),cancellationToken);
-        if (r.WinningBidId.HasValue) await Lock("seller-result-bid:" + r.WinningBidId.Value.ToString("N"),cancellationToken);
-        if (r.OrderId.HasValue) await Lock("seller-result-order:" + r.OrderId.Value.ToString("N"),cancellationToken);
-        if (await db.AuctionSellerResultDispatches.IgnoreQueryFilters().AsNoTracking().AnyAsync(x => x.AuctionId == auction || x.ResultId == result ||
-            (r.WinningBidId.HasValue && x.WinningBidId == r.WinningBidId) || (r.OrderId.HasValue && x.OrderId == r.OrderId),cancellationToken))
-            throw new DomainException("AUCTION_SELLER_RESULT_ALREADY_NOTIFIED","Auction result already has a seller notification.",409);
+        // Replacement offers may produce another seller result for the same auction/result.
+        // Only the stable source event ID identifies a replay of this notification.
         var code = winnerSelected ? "AUCTION_SELLER_WINNER_SELECTED_PUSH" : "AUCTION_SELLER_NO_BIDS_PUSH"; var locale = "vi-VN";
         var template = await db.NotificationTemplates.FromSqlInterpolated(
             $"SELECT * FROM \"NotificationTemplates\" WHERE \"Code\" = {code} AND \"Locale\" = {locale} FOR SHARE")

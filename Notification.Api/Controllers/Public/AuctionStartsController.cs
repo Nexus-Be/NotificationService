@@ -12,7 +12,7 @@ public sealed class AuctionStartsController(IAuctionStartService service) : Cont
 {
     /// <summary>Accepts a seller notice after auction activation is committed.</summary>
     [HttpPost]
-    [RequireRole("service","admin")]
+    [RequireAuctionTokenOrRole("service","admin")]
     [RequestSizeLimit(16384)]
     [ProducesResponseType(typeof(AuctionStartResponse),StatusCodes.Status200OK)]
     public async Task<IActionResult> Create([FromBody] CreateAuctionStartRequest request,CancellationToken ct) => Ok(await service.CreateAsync(request,ct));

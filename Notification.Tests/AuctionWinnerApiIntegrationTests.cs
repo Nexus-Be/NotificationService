@@ -269,20 +269,26 @@ public sealed class AuctionWinnerApiIntegrationTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task ConcurrentDifferentEventAliasesForSameAuction_OnlyOneResultAccepted()
+    public async Task ReplacementWinnerWithSameAuctionAndResult_CreatesSecondNotification()
     {
-        var r = Request(); var statuses = await Task.WhenAll(new[] { r,r with { SourceEventId = Guid.NewGuid(),ResultId = Guid.NewGuid() } }.Select(async x =>
-        { try { await Accept(x); return 200; } catch(DomainException ex) { Assert.Equal("AUCTION_RESULT_ALREADY_NOTIFIED",ex.ErrorCode); return ex.StatusCode; } }));
-        Assert.Single(statuses,x => x == 200); Assert.Single(statuses,x => x == 409);
+        var first = Request();
+        var replacement = first with { SourceEventId = Guid.NewGuid(), WinningBidId = Guid.NewGuid(),
+            WinnerUserId = Guid.NewGuid(), OrderId = Guid.NewGuid(), WinnerEmail = "replacement@example.com" };
+        var responses = await Task.WhenAll(Accept(first), Accept(replacement));
+        Assert.All(responses, response => Assert.False(response.IsReplay));
+        Assert.Equal(2, responses.Select(response => response.NotificationId).Distinct().Count());
+        await using var db = Db();
+        Assert.Equal(2, await db.AuctionWinnerDispatches.CountAsync(x => x.AuctionId == first.AuctionId && x.ResultId == first.ResultId));
     }
 
     [PostgresFact]
-    public async Task ReusedResultOrWinningBid_CannotBypassDedupWithNewAuctionOrHiddenReceipt()
+    public async Task NewSourceEventCanReuseResultOrBidButSameEventStillReplays()
     {
-        var r = Request(); await Accept(r); await using(var db = Db()) await db.AuctionWinnerDispatches.ExecuteUpdateAsync(s => s.SetProperty(x => x.IsDeleted,true));
-        foreach(var duplicate in new[] { r with { SourceEventId = Guid.NewGuid(),AuctionId = Guid.NewGuid(),WinningBidId = Guid.NewGuid() },
-            r with { SourceEventId = Guid.NewGuid(),AuctionId = Guid.NewGuid(),ResultId = Guid.NewGuid() } })
-            await Check(await _client.PostAsJsonAsync(Route,duplicate),HttpStatusCode.Conflict,"AUCTION_RESULT_ALREADY_NOTIFIED");
+        var first = Request(); var original = await Accept(first);
+        var second = await Accept(first with { SourceEventId = Guid.NewGuid(), WinningBidId = Guid.NewGuid(),
+            WinnerUserId = Guid.NewGuid(), OrderId = Guid.NewGuid(), WinnerEmail = "second@example.com" });
+        Assert.NotEqual(original.NotificationId, second.NotificationId);
+        var replay = await Accept(first); Assert.True(replay.IsReplay); Assert.Equal(original.NotificationId, replay.NotificationId);
     }
 
     [PostgresFact]

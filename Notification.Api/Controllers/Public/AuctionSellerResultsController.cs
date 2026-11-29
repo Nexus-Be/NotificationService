@@ -12,7 +12,7 @@ public sealed class AuctionSellerResultsController(IAuctionSellerResultService s
 {
     /// <summary>Accepts a committed auction result for its seller.</summary>
     [HttpPost]
-    [RequireRole("service","admin")]
+    [RequireAuctionTokenOrRole("service","admin")]
     [RequestSizeLimit(16384)]
     [ProducesResponseType(typeof(AuctionSellerResultResponse),StatusCodes.Status200OK)]
     public async Task<IActionResult> Create([FromBody] CreateAuctionSellerResultRequest request,CancellationToken ct) => Ok(await service.CreateAsync(request,ct));

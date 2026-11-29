@@ -2,6 +2,8 @@
 
 # 02 — HỢP ĐỒNG GIAO TIẾP RESTFUL (NOTIFICATION SERVICE REST CONTRACTS)
 
+> Cập nhật Auction 28/11/2026: [`AUCTION_NOTIFICATION_2026-11-28.md`](../docs/integrations/AUCTION_NOTIFICATION_2026-11-28.md) thay thế các đoạn lịch sử bên dưới về unique auction/result và auth chỉ theo role. `sourceEventId` là khóa replay; winner thay thế được lưu như sự kiện mới sau migration chỉ mục.
+
 > **Trạng thái triển khai (2026-11-02):** ✅ ĐÃ HOÀN TẤT & HOẠT ĐỘNG THẬT — Đầy đủ **11 endpoint RESTful công khai** qua 4 controllers: `NotificationsController`, `EmailController`, `AdminNotificationsController`, `AdminHealthController`. Bãi bỏ và loại bỏ hoàn toàn gRPC, RabbitMQ MassTransit và các route internal theo Quy chuẩn 12.
 > **Nguồn sự thật:** code (`Notification.Api/Controllers/Public/`).
 > **Cập nhật lần cuối:** 2026-11-02.
