@@ -1,4 +1,4 @@
-﻿namespace Notification.Application.Services.Notifications;
+namespace Notification.Application.Services.Notifications;
 
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
@@ -34,8 +34,8 @@ public sealed partial class UserNotificationService
         type is NotificationType.AuctionFailed or NotificationType.AuctionWinnerOffer or
             NotificationType.AuctionWatchlistBid or NotificationType.AuctionReportResolved or NotificationType.AuctionDeposit or
             NotificationType.AuctionReserveApprovalNeeded or NotificationType.AuctionReserveRestriction or
-            // Withdrawal results and product bans are service notices, not something a user opts out of.
-            NotificationType.WithdrawalResult or NotificationType.ProductBannedByReport or NotificationType.ProductReportResolved or
+            // Withdrawal results, wallet top-ups, and product bans are service notices, not something a user opts out of.
+            NotificationType.WithdrawalResult or NotificationType.WalletTopup or NotificationType.ProductBannedByReport or NotificationType.ProductReportResolved or
             NotificationType.ProductReportDismissed or NotificationType.ProductApproved or NotificationType.ProductRejected or
             NotificationType.ProductSuspended or NotificationType.ProductBanned;
 

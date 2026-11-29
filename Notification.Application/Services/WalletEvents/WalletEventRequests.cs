@@ -9,3 +9,7 @@ public sealed record WithdrawalEventRequest(string SourceEventId, Guid Withdrawa
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WalletDepositEventRequest(string SourceEventId, string TransactionId, string? AuctionId,
     Guid BidderId, string Status, decimal Amount, string Currency, DateTimeOffset ConfirmedAt, string? TraceId = null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record WalletTopupEventRequest(string SourceEventId, Guid TopupId, Guid TransactionId,
+    Guid RecipientUserId, long Amount, string Currency, DateTimeOffset ConfirmedAt, string? TraceId = null);

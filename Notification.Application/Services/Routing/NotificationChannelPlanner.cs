@@ -26,7 +26,7 @@ public static class NotificationChannelPlanner
             or NotificationType.AuctionWon or NotificationType.AuctionCancelled or NotificationType.AuctionPaymentTimedOut
             or NotificationType.AuctionSellerResult or NotificationType.AuctionFailed or NotificationType.AuctionWinnerOffer
             or NotificationType.AuctionReserveApprovalNeeded or NotificationType.AuctionReserveRestriction
-            or NotificationType.AuctionDeposit or NotificationType.WithdrawalResult
+            or NotificationType.AuctionDeposit or NotificationType.WithdrawalResult or NotificationType.WalletTopup
             or NotificationType.ProductBannedByReport or NotificationType.ProductBanned or NotificationType.ProductSuspended or NotificationType.ProductRejected;
     }
 
