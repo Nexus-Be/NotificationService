@@ -39,5 +39,5 @@ public enum NotificationType
     ProductBanned = 32,
     NewProductReview = 33,
     ReviewHidden = 34,
-    WalletTopupSucceeded = 35
+    WalletTopup = 35
 }

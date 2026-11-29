@@ -213,7 +213,7 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         Assert.True((await replay.Content.ReadFromJsonAsync<WalletTopupResponse>())!.IsReplay);
         await using var db = Db();
         var notice = await db.Notifications.SingleAsync();
-        Assert.Equal(NotificationType.WalletTopupSucceeded, notice.NotificationType);
+        Assert.Equal(NotificationType.WalletTopup, notice.NotificationType);
         Assert.Equal(request.RecipientUserId, notice.UserId);
         Assert.True(notice.IsInboxVisible);
         Assert.Equal(2, await db.NotificationDeliveries.CountAsync());
@@ -290,7 +290,7 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
     [PostgresFact]
     public async Task WalletAuthenticationDoesNotAcceptAnonymousForgedOrAuctionIdentity()
     {
-        foreach (var endpoint in new[] { "withdrawal-events", "auction-deposits" })
+        foreach (var endpoint in new[] { "withdrawal-events", "auction-deposits", "wallet-topups" })
         {
             _http.DefaultRequestHeaders.Remove("X-Internal-Service-Key");
             Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route(endpoint), Withdrawal("Approved"))).StatusCode);
@@ -305,6 +305,7 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         _http.DefaultRequestHeaders.Remove("X-Internal-Service-Key");
         _http.DefaultRequestHeaders.Authorization = AuctionServiceTestToken.Create();
         Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route("withdrawal-events"), Withdrawal("Approved"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route("wallet-topups"), Topup())).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("auction-deposits"), Deposit("Held"))).StatusCode);
     }
 
@@ -322,6 +323,16 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         var json = JsonSerializer.SerializeToNode(dep, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         json["auctionTitle"] = "Unexpected Auction field";
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("auction-deposits"), json)).StatusCode);
+        var topup = Topup();
+        foreach (var r in new[] { topup with { SourceEventId = "" }, topup with { SourceEventId = new string('x', 256) },
+            topup with { SourceEventId = "bad\nkey" }, topup with { TopupId = Guid.Empty }, topup with { TransactionId = Guid.Empty },
+            topup with { RecipientUserId = Guid.Empty }, topup with { Amount = 0 }, topup with { Amount = -100 },
+            topup with { Currency = "USD" }, topup with { ConfirmedAt = default },
+            topup with { TraceId = new string('t', 101) }, topup with { TraceId = "bad\ttrace" } })
+            Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("wallet-topups"), r)).StatusCode);
+        var topupJson = JsonSerializer.SerializeToNode(topup, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        topupJson["unexpectedField"] = true;
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync(Route("wallet-topups"), topupJson)).StatusCode);
         await using var db = Db();
         Assert.Empty(await db.Notifications.ToListAsync());
     }
@@ -403,6 +414,7 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         {
             _app!.Configuration["WalletNotificationAuth:ServiceKey"] = value;
             Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route("withdrawal-events"), Withdrawal("Approved"))).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await _http.PostAsJsonAsync(Route("wallet-topups"), Topup())).StatusCode);
         }
         await using var db = Db();
         Assert.Empty(await db.Notifications.ToListAsync());
@@ -472,6 +484,12 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         Guid.NewGuid(), Guid.NewGuid(), status, DateTimeOffset.UtcNow, "Lý do được phép hiển thị", "BANK-TEST", "phase2");
     private static WalletDepositEventRequest Deposit(string status) => new($"hold:{Guid.NewGuid():D}:{status}",
         Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), Guid.NewGuid(), status, 500000, "VND", DateTimeOffset.UtcNow, "phase2");
+    private static WalletTopupEventRequest Topup()
+    {
+        var topupId = Guid.NewGuid();
+        return new($"wallet-topup:{topupId:D}:succeeded", topupId, Guid.NewGuid(), Guid.NewGuid(),
+            500000, "VND", DateTimeOffset.UtcNow, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+    }
     private AppDbContext Db() => new(new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(_connection).Options);
     private static string Route(string endpoint) => "/api/v1/notifications/" + endpoint;
 }

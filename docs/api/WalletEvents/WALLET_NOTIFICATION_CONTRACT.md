@@ -4,12 +4,13 @@ Ngày: 20/11/2026. Phạm vi hiện tại: **in-app**, không gửi Email/Push m
 
 ## Vận chuyển và danh tính
 
-Wallet gọi trực tiếp Notification trong mạng backend tin cậy, JSON qua HTTPS khi vượt ranh giới máy/mạng. Hai POST:
+Wallet gọi trực tiếp Notification trong mạng backend tin cậy, JSON qua HTTPS khi vượt ranh giới máy/mạng. Ba POST:
 
 - `/api/v1/notifications/withdrawal-events`
 - `/api/v1/notifications/auction-deposits`
+- `/api/v1/notifications/wallet-topups`
 
-Caller Wallet hiện gửi `X-Internal-Service-Key`. Receiver mới dùng scheme `WalletNotifications`, chỉ có hiệu lực với hai POST này. Không bật lại hoặc nới lỏng middleware `/internal` toàn cục. Không yêu cầu Wallet tự giả lập `x-user-id`/`x-user-roles`.
+Caller Wallet hiện gửi `X-Internal-Service-Key`. Receiver dùng scheme `WalletNotifications`, chỉ có hiệu lực với ba POST này. Không bật lại hoặc nới lỏng middleware `/internal` toàn cục. Không yêu cầu Wallet tự giả lập `x-user-id`/`x-user-roles`.
 
 | Bên | Cấu hình |
 |---|---|
@@ -61,6 +62,25 @@ Type trả ra: `WithdrawalResult`, DB integer **25**. Thông báo thuộc recipi
 Chấp nhận `Held`, `Released`, `Captured`, `Forfeited`, `Refunded`. Bidder là UUID khác rỗng; transactionId là chuỗi không rỗng tối đa 200. AuctionId là tham chiếu chuỗi tùy chọn tối đa 200, giữ đúng DTO nguồn; không mặc định mọi chuỗi đều dùng được làm URL chi tiết phiên. Amount >0, tối đa hai số thập phân; currency=VND. ConfirmedAt/trace theo quy tắc trên. Giới hạn body mỗi endpoint: 16 KiB; trường không thuộc DTO bị từ chối.
 
 Type dùng lại `AuctionDeposit`, DB **22**, không thêm loại cọc thứ hai.
+
+## 2b. Nạp tiền vào ví Stripe (`POST /api/v1/notifications/wallet-topups`)
+
+```json
+{
+  "sourceEventId": "wallet-topup:11111111-2222-3333-4444-555555555555:succeeded",
+  "topupId": "11111111-2222-3333-4444-555555555555",
+  "transactionId": "33333333-4444-5555-6666-777777777777",
+  "recipientUserId": "44444444-5555-6666-7777-888888888888",
+  "amount": 500000,
+  "currency": "VND",
+  "confirmedAt": "2026-11-29T08:00:00Z",
+  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+}
+```
+
+Wallet gửi một lần sau khi giao dịch nạp tiền Stripe được xác nhận và cộng ví đã commit. `sourceEventId` phải đúng `wallet-topup:{topupId:D}:succeeded`; `topupId`, `transactionId`, `recipientUserId` là UUID khác rỗng. `amount` là số nguyên từ 10.000 đến 99.999.999 VND; `currency` bắt buộc `"VND"`; `confirmedAt` khác mặc định và không quá 30 giây trong tương lai (chuẩn hóa UTC); `traceId` tùy chọn tối đa 100 ký tự, không ký tự điều khiển, loại trừ khỏi hash idempotency. Giới hạn body: 16 KiB; trường lạ bị từ chối.
+
+Type trả ra: `WalletTopup`, DB integer **35**. Thông báo thuộc `recipientUserId`; một bản ghi trong chuông và một email delivery được tạo. Replay cùng `sourceEventId` trả 200 (`isReplay: true`), thay đổi trường nghiệp vụ trả **409 WALLET_TOPUP_CONFLICT**. Phản hồi gồm `sourceEventId`, `notificationId`, `isReplay` và danh sách delivery. Email được gửi bởi worker sau khi tiếp nhận; trạng thái `Pending` chưa có nghĩa hộp thư đã nhận. Chi tiết tại `docs/api/WalletTopups/POST_wallet_topups.md`.
 
 ## 3. Cùng URL, hai hợp đồng cọc
 

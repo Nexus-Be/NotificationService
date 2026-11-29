@@ -42,7 +42,7 @@ public sealed class WalletTopupService(INotificationDbContext db, TimeProvider t
         if (existing is not null)
         {
             if (existing.UserId != request.RecipientUserId ||
-                existing.NotificationType != NotificationType.WalletTopupSucceeded ||
+                existing.NotificationType != NotificationType.WalletTopup ||
                 !Matches(existing.Payload, hash))
                 throw new DomainException("WALLET_TOPUP_CONFLICT", "Top-up was already notified with different data.", 409);
             return await Response(existing.Id, request.SourceEventId, true, cancellationToken);
@@ -74,12 +74,12 @@ public sealed class WalletTopupService(INotificationDbContext db, TimeProvider t
         var notification = new NotificationRecord
         {
             Id = Guid.NewGuid(), UserId = request.RecipientUserId, SourceEventId = eventId,
-            NotificationType = NotificationType.WalletTopupSucceeded, ChannelScope = ChannelScope.All,
+            NotificationType = NotificationType.WalletTopup, ChannelScope = ChannelScope.All,
             Title = title, Body = body, IsInboxVisible = inAppEnabled, IsRead = !inAppEnabled,
             ReadAt = inAppEnabled ? null : now, Status = emailEnabled ? NotificationStatus.Pending : NotificationStatus.Completed,
             Payload = JsonSerializer.Serialize(new
             {
-                type = NotificationType.WalletTopupSucceeded.ToString(), request.TopupId,
+                type = NotificationType.WalletTopup.ToString(), request.TopupId,
                 request.TransactionId, request.Amount, request.Currency, confirmedAt,
                 requestHash = hash, traceId = request.TraceId
             }), CreatedAt = now, UpdatedAt = now

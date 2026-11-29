@@ -40,6 +40,19 @@ public sealed class WalletEventService(INotificationDbContext db, TimeProvider c
                 amount = r.Amount, currency = r.Currency, confirmedAt = r.ConfirmedAt }, r.TraceId, ct);
     }
 
+    public Task<ServiceEventResponse> CreateTopupAsync(WalletTopupEventRequest r, CancellationToken ct = default)
+    {
+        if (r is null || !Text(r.SourceEventId, 255) || r.TopupId == Guid.Empty || r.TransactionId == Guid.Empty ||
+            r.RecipientUserId == Guid.Empty || r.Amount <= 0 || !string.Equals(r.Currency, "VND", StringComparison.Ordinal) ||
+            r.ConfirmedAt == default || !Optional(r.TraceId, 100)) throw Invalid();
+        r = r with { ConfirmedAt = r.ConfirmedAt.ToUniversalTime() };
+        return InAppEventWriter.CreateAsync(db, clock, "wallet", r.SourceEventId, r.RecipientUserId,
+            NotificationType.WalletTopup, "Nạp tiền vào ví thành công",
+            $"Bạn đã nạp thành công {r.Amount.ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))} VND vào ví.",
+            new { topupId = r.TopupId, transactionId = r.TransactionId, amount = r.Amount,
+                currency = r.Currency, confirmedAt = r.ConfirmedAt }, r.TraceId, ct);
+    }
+
     private static bool Text(string? value, int max) => !string.IsNullOrWhiteSpace(value) &&
         value.Length <= max && value == value.Trim() && !value.Any(char.IsControl);
     private static bool Optional(string? value, int max) => value is null || value.Length <= max && !value.Any(char.IsControl);
