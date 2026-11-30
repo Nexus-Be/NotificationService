@@ -221,11 +221,28 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         var email = await db.NotificationDeliveries.SingleAsync(d => d.ChannelCode == ChannelType.Email);
         Assert.Equal($"user:{request.RecipientUserId:D}", email.Destination);
         Assert.Equal(DeliveryStatus.Pending, email.Status);
-        Assert.Contains("10.000.000", email.BodyOverride!);
+        Assert.Equal("Nạp tiền vào ví thành công", email.SubjectOverride);
+        Assert.Equal(WalletTopupReceipt.Render(request.Amount, request.ConfirmedAt, request.TransactionId),
+            email.BodyOverride);
         Assert.Equal(HttpStatusCode.Conflict, (await _http.PostAsJsonAsync(Route("wallet-topups"),
             request with { Amount = 11000000 })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await _http.PostAsJsonAsync(Route("wallet-topups"),
             request with { SourceEventId = request.SourceEventId, TransactionId = Guid.NewGuid() })).StatusCode);
+
+        _http.DefaultRequestHeaders.Remove("X-Internal-Service-Key");
+        _http.DefaultRequestHeaders.Add("x-user-roles", "buyer");
+        _http.DefaultRequestHeaders.Add("x-user-id", request.RecipientUserId.ToString("D"));
+        var inboxRoute = Route("me?notificationType=WalletTopup");
+        var ownerInbox = await _http.GetFromJsonAsync<JsonElement>(inboxRoute);
+        var item = Assert.Single(ownerInbox.GetProperty("items").EnumerateArray());
+        Assert.Equal(notice.Id, item.GetProperty("id").GetGuid());
+        Assert.Equal("WalletTopup", item.GetProperty("notificationType").GetString());
+        Assert.False(item.GetProperty("isRead").GetBoolean());
+
+        _http.DefaultRequestHeaders.Remove("x-user-id");
+        _http.DefaultRequestHeaders.Add("x-user-id", Guid.NewGuid().ToString("D"));
+        var otherInbox = await _http.GetFromJsonAsync<JsonElement>(inboxRoute);
+        Assert.Empty(otherInbox.GetProperty("items").EnumerateArray());
     }
 
     [PostgresFact]
