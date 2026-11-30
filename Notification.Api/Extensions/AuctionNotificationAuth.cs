@@ -2,6 +2,7 @@ namespace Notification.Api.Extensions;
 
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 
 public static class AuctionNotificationAuth
@@ -12,9 +13,9 @@ public static class AuctionNotificationAuth
     public static void AddAuctionNotificationAuth(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddWalletNotificationAuth(configuration);
-        var signingKey = Environment.GetEnvironmentVariable("AUCTION_NOTIFICATION_SIGNING_KEY")
-            ?? configuration["AuctionNotificationAuth:SigningKey"]
-            ?? configuration["InternalSecurity:ServiceKey"];
+        var keySelection = AuctionNotificationSigningKey.Select(configuration);
+        var signingKey = keySelection.Value;
+        services.AddSingleton(keySelection.Diagnostics);
         var serviceId = configuration["AuctionNotificationAuth:ServiceUserId"]
             ?? "00000000-0000-0000-0000-0000000000a1";
 
@@ -40,6 +41,15 @@ public static class AuctionNotificationAuth
                             "/api/v1/notifications/auction-seller-payment-timeouts",
                             "/api/v1/notifications/auction-cancellations" }.Contains(path, StringComparer.OrdinalIgnoreCase))
                         context.NoResult();
+                    return Task.CompletedTask;
+                },
+                OnChallenge = context =>
+                {
+                    var logger = context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger("Notification.AuctionAuthentication");
+                    logger.LogWarning("Auction notification authentication rejected: {FailureType}; path {Path}; trace {TraceId}",
+                        context.AuthenticateFailure?.GetType().Name ?? "MissingOrInvalidBearer",
+                        context.Request.Path.Value, context.HttpContext.TraceIdentifier);
                     return Task.CompletedTask;
                 }
             };

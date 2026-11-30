@@ -27,6 +27,14 @@ builder.Services.AddControllers()
 
 var app = builder.Build();
 
+var auctionKey = app.Services.GetRequiredService<AuctionNotificationSigningKey.Diagnostics>();
+if (!auctionKey.IsUsable)
+    app.Logger.LogError("Auction notification JWT signing key is missing or shorter than 32 UTF-8 bytes; source {Source}; length {Length}",
+        auctionKey.Source, auctionKey.Utf8ByteLength);
+else if (builder.Configuration.GetValue("AuctionNotificationAuth:LogKeyFingerprint", false))
+    app.Logger.LogInformation("Auction notification JWT key source {Source}; UTF-8 bytes {Length}; SHA-256 prefix {Fingerprint}",
+        auctionKey.Source, auctionKey.Utf8ByteLength, auctionKey.Sha256Prefix);
+
 // 4. Default Middleware Pipeline (Exception Handler, Internal auth, Swagger UI)
 app.UseServiceDefaults();
 app.UseAuthentication();
