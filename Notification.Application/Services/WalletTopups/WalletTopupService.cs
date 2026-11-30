@@ -1,7 +1,6 @@
 namespace Notification.Application.Services.WalletTopups;
 
 using System.Globalization;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -59,18 +58,6 @@ public sealed class WalletTopupService(INotificationDbContext db, TimeProvider t
         var date = confirmedAt.ToString("dd/MM/yyyy HH:mm 'UTC'", CultureInfo.InvariantCulture);
         const string title = "Nạp tiền vào ví thành công";
         var body = $"Ví của bạn đã được cộng {amount} VND lúc {date}. Mã giao dịch: {request.TransactionId:D}.";
-        var html = $"""
-            <!doctype html><html lang="vi"><body style="font-family:Arial,sans-serif;color:#17243b">
-            <div style="max-width:560px;margin:auto;padding:24px;border:1px solid #dce4ee;border-radius:12px">
-            <h2 style="color:#0877bd">{title}</h2>
-            <p>Giao dịch nạp tiền vào ví Nexus của bạn đã hoàn tất.</p>
-            <p><strong>Số tiền:</strong> {WebUtility.HtmlEncode(amount)} VND<br>
-            <strong>Thời gian:</strong> {WebUtility.HtmlEncode(date)}<br>
-            <strong>Mã giao dịch:</strong> {request.TransactionId:D}</p>
-            <p>Bạn có thể kiểm tra số dư và lịch sử giao dịch trong ví.</p>
-            <p style="font-size:12px;color:#607086">Nếu bạn không thực hiện giao dịch này, hãy liên hệ bộ phận hỗ trợ Nexus.</p>
-            </div></body></html>
-            """;
         var notification = new NotificationRecord
         {
             Id = Guid.NewGuid(), UserId = request.RecipientUserId, SourceEventId = eventId,
@@ -90,7 +77,8 @@ public sealed class WalletTopupService(INotificationDbContext db, TimeProvider t
         // Resolve the current, verified address from UserService when the email worker sends.
         AddDelivery(notification.Id, ChannelType.Email, $"user:{request.RecipientUserId:D}",
             emailEnabled ? DeliveryStatus.Pending : DeliveryStatus.Skipped, now,
-            emailEnabled ? title : null, emailEnabled ? html : null);
+            emailEnabled ? title : null,
+            emailEnabled ? WalletTopupReceipt.Render(request.Amount, confirmedAt, request.TransactionId) : null);
         db.AddAuditLog(AuditAction.ServiceEventAccepted, nameof(NotificationRecord), notification.Id.ToString(),
             newValues: new { Source = "wallet", request.TopupId, request.TransactionId,
                 request.RecipientUserId, request.Amount, request.Currency, request.SourceEventId },
