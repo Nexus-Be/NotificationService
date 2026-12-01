@@ -1,14 +1,13 @@
-# Yêu cầu cho WalletService
+# Bàn giao Wallet: thông báo giao dịch ví
 
-## Đã có trên `origin/dev`
+Wallet `dev` gọi `POST /api/v1/notifications/wallet-topups` và `POST /api/v1/notifications/withdrawal-events`. Notification Render hiện có route `wallet-topups` trong Swagger; endpoint không còn thiếu. Cờ `Services:Notification:SendAuctionDepositEvents` mặc định tắt để Auction sở hữu thông báo cọc.
 
-Caller top-up gửi `POST /api/v1/notifications/wallet-topups` với `SourceEventId = wallet-topup:{topupId}:succeeded`, `TopupId`, `TransactionId`, `RecipientUserId`, `Amount`, `Currency`, `ConfirmedAt`, `TraceId`; audit được lưu cùng settlement. Đây là hướng đúng. Notification `origin/dev` chưa có endpoint tương ứng; checkout Notification local có phần chưa ghép.
+## Việc cần xử lý ở Wallet
 
-## Cần phối hợp
+1. Top-up chỉ phát sau webhook đã xác thực và số dư đã commit. Dùng `sourceEventId` ổn định từ topup/transaction; webhook lặp không thêm bản ghi. Không đưa chi tiết thẻ vào payload.
+2. Rút ví và giao dịch quan trọng cần đúng chủ ví, số tiền VND, kết quả và link lịch sử; Notification áp dụng email + in-app. Cọc đấu giá phải có một owner phát event, không gửi trùng với Auction.
+3. Kiểm tra cấu hình URL và quyền gọi Notification ở bản container/server đang chạy. Audit/outbox chưa dispatch cần retry và cảnh báo, đặc biệt khi Notification tạm ngừng.
 
-1. Chốt DTO/status/authorization với Notification sau khi endpoint được merge; thêm test contract thật thay vì chỉ mock HTTP. Kiểm tra số tiền `long` của Wallet với `decimal` phía Notification, định dạng VND và timezone.
-2. Không phát top-up khi chỉ tạo Stripe Checkout; chỉ phát khi webhook đã xác thực và số dư đã commit. Webhook lặp cùng `topupId` phải giữ một event/notification. Không đưa chi tiết thẻ vào payload.
-3. Bổ sung hoặc đối chiếu các sự kiện rút ví, hoàn tiền, cộng tiền Seller/auction settlement theo đúng owner của giao dịch; mỗi thay đổi tiền quan trọng có in-app và email theo chính sách, nhưng không phát hai lần từ Wallet và Commerce.
-4. Theo dõi hàng audit/outbox chưa dispatch, retry khi Notification tắt và 409 payload khác. Thử với DB fixture trước khi migration DB server.
+## Kiểm chứng
 
-**PASS:** Stripe test payment thành công, DB Wallet có giao dịch/số dư đúng, một notification đúng Buyer, thư thật nếu policy yêu cầu; fail/cancel không gửi thành công.
+Nạp tiền Stripe test thật, đối chiếu số dư và giao dịch DB Wallet, một notification ở đúng Buyer, email nhận thật. Test fail/cancel không phát thông báo thành công; webhook lặp vẫn một thông báo.

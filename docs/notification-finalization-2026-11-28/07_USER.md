@@ -1,14 +1,16 @@
-# Yêu cầu cho UserService
+# Bàn giao User: email và thông báo tài khoản
 
-## Đã thấy trên `origin/dev`
+User `dev` đã có caller cho OTP đăng ký/quên mật khẩu/đăng ký Seller, xác nhận đổi/reset mật khẩu, quyết định Seller và ban/unban. Route Notification tương ứng hiện có; checkout User đã đồng bộ `origin/dev`. Các ca email local từng được người dùng xác nhận trước đây, cần kiểm chứng lại server sau lần đổi cấu hình.
 
-Client gọi Notification cho OTP, thay đổi mật khẩu, quyết định Seller và ban/unban. Đã có kiểm chứng local trước đây về email OTP và Seller, nhưng đó không thay thế test lại sau khi merge `dev` và chạy server. Merge hiện xung đột tại `User.Infrastructure/Services/Notification/EmailNotificationClient.cs`; code local được giữ nguyên.
+Notification trước đây gọi route tra email không tồn tại nên nhiều email nghiệp vụ lỗi `RECIPIENT_NOT_FOUND`. Notification đã sửa sang `POST /api/v1/internal/users/contact-info` với `X-Internal-Service-Key`, đúng route, DTO và header User `dev`; Swagger User Render cũng có route này. User team cần giữ contract đó khi deploy và không cung cấp email của tài khoản khác cho browser.
 
-## Cần phía User
+## Việc cần xử lý ở User
 
-1. Giải conflict client bằng đối chiếu contract Notification mới nhất: registration/password-reset/seller-registration OTP, `password-changes`, `seller-decisions`, `account-status-changes`. Không để caller cũ và mới cùng gửi một thư.
-2. OTP chỉ gửi cho request còn hiệu lực; resend tạo mã và request ID mới theo chính sách, retry của cùng request giữ ID. Ghi rõ phản hồi FE là “đã tiếp nhận” hay provider đã chấp nhận; không lộ tài khoản tồn tại ở quên mật khẩu.
-3. Quyết định Seller và ban/unban sau commit cần audit ID/sourceEventId bền vững, email người nhận chuẩn, lý do từ chối/khóa/mở khóa rõ ràng; lỗi Notification không đảo ngược trạng thái User nhưng phải có retry/đối soát.
-4. Xác nhận đổi/reset mật khẩu không chứa mật khẩu/OTP trong thư và log. Kiểm tra token/phiên cũ theo chính sách hiện tại.
+1. OTP chỉ phát cho request còn hiệu lực; resend tạo request mới theo chính sách và vô hiệu mã cũ. Retry cùng request giữ ID. FE không tiết lộ email có tài khoản hay không khi quên mật khẩu.
+2. Sau khi duyệt/từ chối Seller hoặc ban/unban đã commit, gửi một event ID ổn định với đúng email người nhận và lý do. Lỗi Notification phải có audit/retry, không đảo ngược quyết định nghiệp vụ đã lưu.
+3. Đổi/reset mật khẩu không đưa OTP hoặc mật khẩu vào email xác nhận hay log. Kiểm tra phiên/token cũ theo chính sách User.
+4. Phân quyền Admin/Staff trên FE và Gateway phải đúng để có thể thao tác nghiệp vụ và quan sát kết quả.
 
-**PASS:** đăng ký → resend → xác minh; quên mật khẩu → reset; duyệt/từ chối Seller; ban/unban qua FE. Đối chiếu DB User, Notification và thư thật; mã cũ bị từ chối sau resend.
+## Kiểm chứng
+
+Đăng ký, gửi lại OTP, xác minh, quên mật khẩu/reset, duyệt/từ chối Seller, ban/unban qua FE. Đối chiếu DB User, receipt Notification, quả chuông và từng thư thật. Email provider accepted chưa đủ để kết luận đã đến hộp thư.

@@ -1,24 +1,21 @@
-# Bàn giao cho NotificationService
+# NotificationService: phạm vi đã kiểm chứng
 
-## Đã thấy trên `origin/dev`
+Ngày 30/11/2026, Notification `dev` ở commit `6468db0`; Render `nexus-notification-api` đang Live cùng commit. `/health` và `/health/ready` trả 200. Swagger có 83 path, gồm `auction-outbids`, `shipment-events`, `wallet-topups`. Build Release sạch; 139 integration test quan trọng chạy trên PostgreSQL fixture đều pass. Một cảnh báo vượt giá từ Auction local đã được lưu và hiển thị trên FE local.
 
-REST cho OTP, thay đổi mật khẩu/trạng thái tài khoản, quyết định Seller; thanh toán đơn, các trạng thái đấu giá, vận chuyển, hoàn tiền/rút ví; API quả chuông và tùy chọn kênh. Có worker OTP riêng, delivery email/push, nguồn event và kiểm tra trùng cho nhiều luồng. Chưa xem những API tồn tại là full flow đạt khi caller hoặc server chưa được thử.
+Notification nhận REST event đã commit, giữ `sourceEventId`, lưu notification/delivery và phục vụ quả chuông theo JWT user. `NotificationChannelPlanner` tự thêm in-app và email cho loại quan trọng; loại thông thường chỉ in-app. Nội dung email HTML và nội dung chuông văn bản được tách trong lúc lưu. Outbid còn phát `NotificationCreated` qua hub cá nhân sau khi lưu DB. OTP, email và Push là các delivery riêng; trạng thái API 2xx không chứng minh thư đã đến.
 
-## Cần hoàn thiện
+Resolver email đã được sửa theo route `POST /api/v1/internal/users/contact-info` của User `dev`. Tám test contract đạt và Docker local đã build lại. Trong DB local, 45 email 7 ngày qua bị `RECIPIENT_NOT_FOUND` do route cũ; 21 email khác có `EMAIL_PROVIDER_ERROR`. Các row `Failed` không tự được worker gửi lại. Một event mới và hộp thư thật vẫn cần kiểm tra sau bản sửa.
 
-1. **P0 — Hợp đồng ví:** `origin/dev` chưa có `POST /api/v1/notifications/wallet-topups`, trong khi Wallet `dev` đã gọi route đó. Checkout Notification local đang có phần triển khai chưa ghép lên `dev`. Đối chiếu DTO `sourceEventId`, `topupId`, `transactionId`, `recipientUserId`, `amount`, `currency`, `confirmedAt`, `traceId`; merge có chọn lọc, kiểm tra duplicate/conflict và test tích hợp. Không thêm alias khác để che route lệch.
-2. **P0 — Realtime cá nhân:** sau khi bản ghi in-app commit, phát event tối thiểu `{notificationId, recipientUserId, type, createdAt, unreadCount?}` đến đúng user; nếu publish thất bại phải đối soát/retry hoặc FE bắt kịp qua `GET /notifications/me`. Xác thực room theo JWT; không phát toàn bộ nội dung nhạy cảm vào room đấu giá chung. Quy định thứ tự và idempotency giữa REST, DB và event realtime.
-3. **P0 — Email server:** thay đường gửi Gmail SMTP bằng một provider email giao dịch dùng HTTPS API trên server; trừu tượng sender, giữ cùng template/receipt, map lỗi tạm thời và lỗi vĩnh viễn, lưu provider message ID, timeout/retry có idempotency. Cần domain gửi được xác minh SPF/DKIM/DMARC; giữ SMTP như fallback có kiểm soát nếu môi trường cho phép. Không có provider thực sự “không giới hạn”.
-4. **P0 — DB/worker:** kiểm tra `__EFMigrationsHistory`, backup và dry-run migration trên bản sao trước khi chạm DB server; không auto-migrate/seed dữ liệu chung. Nếu nhiều replica cùng xử lý OTP, phải dùng cùng Data Protection key ring hoặc để một worker xử lý; kiểm tra lease/claim và retry. Tách API khỏi worker nếu nền tảng web free có thể ngủ.
-5. **P1 — Nội dung:** một nguồn template versioned cho email và in-app; tiếng Việt nhất quán, tên sản phẩm/đơn, số tiền và thời điểm được format, nút hành động/deep link hợp lệ, lý do ban/từ chối được escape, tránh đưa OTP/số dư/token vào log. Ghi rõ sự kiện nào email + in-app theo [chính sách](00_README.md).
-6. **P1 — Quan sát:** dashboard các trạng thái `Accepted → Pending → Sent/Failed/Suppressed`, tuổi hàng đợi, retry, số duplicate, lỗi provider, đối soát outbox nguồn với notification; admin có cơ chế retry có kiểm soát.
+## Chưa nghiệm thu
 
-## API/hợp đồng cần chốt
+- Auction server còn event HTTP 401. Cần so fingerprint khóa hiệu lực Auction Render với Notification Render; row `NeedsAttention` không tự retry.
+- FE và Gateway chưa nối `/hubs/notifications`, nên cảnh báo realtime ngoài trang phiên chưa đạt.
+- Commerce local gửi tới Render, Fulfillment local trỏ `localhost` trong container. Không thể dùng stack local hỗn hợp này để kết luận đủ luồng.
+- Chưa có bằng chứng email thật từ Render sau đợt cấu hình mới; cần kiểm tra worker/provider, delivery và hộp thư.
+- Notification local `/health/ready` hiện 503 do migration đổi index Auction winner/seller result còn chờ trên Neon. Chỉ thử migration trên bản sao và sao lưu trước khi xem xét DB chung.
+- Admin chưa có quả chuông cá nhân trên FE; trang lịch sử quản trị không thay thế thông báo cho Admin.
+- Push chưa có kiểm chứng thiết bị thật. Render Free có thể ngủ, nên cần lấy bù từ DB sau reconnect.
 
-- Caller service phải mang danh tính service, `sourceEventId` ổn định và `traceId`; FE chỉ gọi endpoint đọc/đánh dấu của chính user. Tránh cho trình duyệt gọi endpoint phát thông báo nghiệp vụ.
-- Với event tiền/đấu giá, `409` cùng ID nhưng payload khác phải được ghi lỗi hợp đồng; gửi lại cùng ID và payload trả cùng kết quả logic.
-- Với vận chuyển, `Delivered` chỉ là bên vận chuyển giao thành công; `OrderCompleted` chỉ sau điều kiện nghiệp vụ Commerce xác nhận.
+## Điều kiện phát hành tiếp
 
-## Nghiệm thu
-
-Gửi event thật từ caller qua đường mạng server, đối chiếu event ID, một bản ghi in-app, một receipt đúng kênh, thiết bị/web nhận realtime khi online, khôi phục danh sách khi offline. Email bắt buộc phải xác nhận hộp thư thật; `Sent` một mình chưa đủ.
+Giữ auto-migration tắt và DB per service. Test từng caller thật với DB nguồn, outbox/audit, receipt Notification, đúng người nhận trên FE; email cần đối chiếu hộp thư. Không đổi khóa hoặc replay outbox hàng loạt chỉ vì một bài test local thành công. Báo cáo tổng hợp ở `docs/repo/notification-phase1-status-2026-11-30.md`.

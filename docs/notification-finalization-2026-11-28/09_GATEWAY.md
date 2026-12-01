@@ -1,10 +1,13 @@
-# Yêu cầu cho Gateway
+# Bàn giao Gateway: route Notification và WebSocket
 
-`origin/dev` đã có route SignalR `/hubs/auctions/{**catch-all}` và route Notification; Auction service token được kiểm tra ở các route đấu giá nhạy cảm. Cần kiểm tra cấu hình **runtime server** chứ không dựa riêng `appsettings.example.json`.
+Gateway `dev` có route REST `/api/v1/notifications/{**catch-all}` và route admin; chưa thấy route `/hubs/notifications` trong cấu hình runtime. Notification đã map hub cá nhân tại `/hubs/notifications` và phát `NotificationCreated` sau outbid được lưu.
 
-1. Route `/api/v1/notifications/me`, unread count, read/unread dùng JWT user, không cho đọc người khác. Route POST nội bộ phải có danh tính service, không mở cho browser; đặc biệt `wallet-topups` sau khi Notification merge.
-2. WebSocket upgrade/SignalR negotiate tới Auction hoạt động qua domain HTTPS/WSS, CORS đúng origin FE, timeout của reverse proxy đủ; test reconnect trên server. Nếu có hub cá nhân Notification, thêm route và chính sách auth tương tự, phân biệt quyền room user với room đấu giá công khai.
-3. Đảm bảo chế độ service là Real, URL cluster đúng, không mock 200; trace ID từ FE qua Gateway tới nguồn và Notification; 401/403/404/502 được phân biệt rõ.
-4. Giải merge local `docker-compose.yml` với `origin/dev` trước build chung; giữ cấu hình private ngoài Git.
+## Việc cần xử lý ở Gateway
 
-**PASS:** kết nối FE qua Gateway đọc chuông, đặt bid và nhận SignalR, ngắt/kết nối lại không mất thông báo; request trình duyệt giả mạo endpoint phát email bị chặn.
+1. Thêm proxy cho `/hubs/notifications` gồm negotiate và WebSocket upgrade tới Notification cùng môi trường. Giữ JWT user, CORS origin FE và quyền user room; thử kết nối qua domain HTTPS/WSS thật.
+2. Chặn browser gọi route phát email/event nghiệp vụ. `GET /notifications/me`, unread count và read/unread phải lấy danh tính JWT của chính user; 401/403/502 cần rõ để FE xử lý.
+3. Kiểm tra cluster Notification ở chế độ Real, URL đúng với FE và các service nguồn. Không trộn Notification local và Render trong cùng bài test. Chuyển trace ID giữa các hop.
+
+## Kiểm chứng
+
+Buyer đọc chuông qua Gateway, không đọc được tài khoản khác; WebSocket nhận `NotificationCreated` khi đang ở trang khác; mất kết nối rồi gọi REST lấy bù. Request giả mạo quyền phát OTP hoặc thông báo phải bị từ chối.

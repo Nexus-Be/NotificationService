@@ -1,18 +1,14 @@
-# Yêu cầu cho CommerceService
+# Bàn giao Commerce: thông báo đơn hàng
 
-## Đối chiếu `origin/dev`
+Cập nhật theo `dev` ngày 30/11/2026. Checkout Commerce local đã ghép caller/outbox cho thanh toán, Seller quyết định đơn, hoàn tiền, hoàn tất, settlement, hủy và trạng thái vận chuyển. Build Release và 26 test chọn lọc đạt; 11 test cần DB chưa chạy. Container đang chạy vẫn là bản trước khi merge và `NOTIFICATION_SERVICE_URL` trỏ Notification Render, trong khi FE local đọc Notification local.
 
-Đã thấy outbox `order-payments` sau thanh toán. Chưa thấy caller `order-decisions`, `order-completions`, `order-refunds`, `order-settlements` trong cây `origin/dev`; checkout local hiện có phần `OrderDecisionNotices` chưa ghép. Cần rà lại từng trạng thái thực tế của Commerce trước khi đánh dấu thiếu hoàn toàn.
+## Việc cần xử lý ở Commerce
 
-## Cần triển khai/kiểm chứng phía Commerce
+1. Chọn một môi trường thử duy nhất cho Commerce, Notification, Gateway và FE. Build lại container từ checkout đã ghép; kiểm tra URL và service auth hiệu lực mà không in khóa.
+2. Sau khi thanh toán commit, phát hai thông báo đúng Buyer và Seller qua `order-payments`. Payment fail/cancel không được phát thành công. Webhook lặp giữ cùng `sourceEventId`.
+3. Kiểm chứng `order-decisions` sau Seller chấp nhận/từ chối hoặc hết hạn, `order-refunds` chỉ sau ví hoàn tiền, `order-settlements` chỉ sau ví cộng tiền Seller, `order-completions` sau điều kiện hoàn tất. Đối chiếu tên route/DTO của bản container thực tế, không dựa vào tên class.
+4. Chốt owner cho event vận chuyển với Fulfillment để một chuyển trạng thái chỉ tạo một thông báo logic. Dispatcher cần giữ event trong outbox khi Notification ngừng, retry lỗi tạm thời và báo lỗi hợp đồng 4xx để đối soát.
 
-1. Sau commit thanh toán thành công: thông báo Buyer và Seller, đúng `subOrderId`/`orderId`, số tiền và link đơn; thanh toán thất bại không phát sự kiện thành công. Replay webhook không tạo thông báo mới.
-2. Seller **xác nhận/từ chối đơn**: merge và test phần outbox local theo DTO `POST /api/v1/notifications/order-decisions`. Buyer nhận đúng kết quả/lý do, Seller chỉ nhận bản ghi cần thiết; không phát trước khi trạng thái đơn commit.
-3. Hoàn tất, hủy, hoàn tiền, settlement: định nghĩa owner của event và điểm commit với Wallet/Fulfillment; chỉ phát khi sự kiện tài chính hoặc trạng thái cuối cùng đã được nguồn xác nhận. Có `sourceEventId` ổn định cho từng chuyển trạng thái, không gửi trùng qua nhiều service.
-4. Dispatcher: lưu payload/snapshot tối thiểu và trạng thái retry, cảnh báo outbox kẹt, timeout hợp lý, xử lý 409 payload khác như lỗi hợp đồng. Không làm request mua hàng phụ thuộc thời gian gửi mail.
+## Kiểm chứng
 
-## Kênh
-
-Thanh toán/hoàn tiền/settlement quan trọng: in-app và email theo chính sách chung. Seller xác nhận đơn: in-app ngay; email nếu cần hành động hoặc đây là mốc quan trọng. Cập nhật trạng thái bình thường: in-app. Notification quyết định template/kênh; Commerce chỉ gửi fact đã commit.
-
-**PASS:** đối chiếu trạng thái đơn trong DB Commerce, outbox, receipt Notification, chuông Buyer/Seller và hộp thư cho những event yêu cầu email.
+Từ FE tạo đơn thử, thanh toán, Seller xác nhận hoặc từ chối, giao và hoàn tất. Mỗi bước ghi trạng thái DB Commerce, outbox, receipt Notification, người nhận ở chuông và email khi chính sách yêu cầu. Không coi build thành công hoặc HTTP 2xx là toàn luồng PASS.

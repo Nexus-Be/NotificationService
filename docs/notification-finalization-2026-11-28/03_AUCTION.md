@@ -1,19 +1,14 @@
-# Yêu cầu cho AuctionService — cảnh báo vượt giá kịp thời
+# Bàn giao Auction: thông báo đấu giá
 
-## Hiện trạng `origin/dev`
+Cập nhật theo `dev` ngày 30/11/2026. Auction local đã gửi một cảnh báo vượt giá vào Notification local; người dùng xác nhận thấy trong quả chuông FE. Ca này chưa chứng minh server hoạt động.
 
-Auction đã có SignalR `/hubs/auctions`, event `BidPlaced` theo nhóm phiên, và outbox gửi `auction-outbids` sang Notification sau khi bid được ghi. Đây là nền tốt cho giá trực tiếp và thông báo bền vững. Nhóm SignalR theo phiên chỉ đến người đang xem phiên đó; Buyer ở trang khác, tab ngủ hoặc mất mạng cần đường cá nhân và catch-up riêng.
+## Việc cần xử lý ở Auction
 
-## Cần từ Auction
+1. Xác minh khóa JWT **hiệu lực trong Auction Render** bằng độ dài UTF-8 và fingerprint SHA-256 rút gọn. So với Notification Render cùng môi trường. Không chụp hoặc ghi giá trị khóa. Notification Render đã ghi `IDX10503` và outbox Auction có HTTP 401; claim `kid` không phải nguyên nhân mặc định của JWT HS256 này.
+2. Kiểm tra `Notification__BaseUrl` của Auction Render trỏ đúng Notification Render. Chỉ để một worker Auction xử lý mỗi DB trong cùng môi trường. Auction local và server đang dùng chung Neon outbox; container Auction local đã tạm dừng trong lúc kiểm tra server.
+3. Khi một event mới đi tới Notification và xuất hiện trên quả chuông, thống kê các row `NeedsAttention` do 401. Requeue từng nhóm nhỏ bằng cùng `EventId` và payload đã lưu; ghi audit. Worker hiện không tự quét lại trạng thái này. Không replay event `Sent`.
+4. Xác nhận cọc chỉ phát sau Wallet xác nhận giữ cọc. Event vượt giá chỉ phát sau bid commit, đúng Buyer bị vượt, có `sourceEventId` ổn định. Đối chiếu thắng/thua, kết quả Seller, hủy, cần thanh toán, quá hạn và hoàn cọc theo cùng quy tắc. Người về nhì cần trạng thái giữ cọc riêng, không gửi nội dung hoàn cọc của người thua thường.
 
-1. Giữ nguồn sự thật là bid đã commit. Với mỗi lần người dẫn giá cũ bị vượt, outbox lưu `auctionId`, `triggerBidId`, `outbidBidId`, `recipientUserId`, `newPrice`, `endAt`, `sourceEventId` ổn định, `traceId`; không tạo sự kiện từ click/giá dự kiến.
-2. Đảm bảo dispatcher có retry/backoff và cảnh báo khi outbox quá tuổi. Đo độ trễ từ `bid committed` đến Notification persisted, đến FE received; công bố ngưỡng mục tiêu cho demo/server. Không dựa vào SignalR room để thay thông báo bền vững.
-3. Các sự kiện đấu giá quan trọng: thắng, thua/kết thúc, seller result, cần thanh toán, hết hạn thanh toán, hủy, hoàn cọc. Đối chiếu route/DTO `origin/dev` Notification và ghi rõ người nhận của từng trạng thái. Không gửi mail cho mọi lần vượt giá mặc định; ưu tiên in-app realtime, tránh spam.
-4. Kiểm tra cạnh tranh: hai bid gần nhau, nhiều tab cùng Buyer, bid cuối giây, replay outbox, server Notification tắt/rồi phục hồi, mất kết nối WebSocket. Tình trạng Buyer không nhận thông báo không được làm bid rollback, nhưng phải có retry và đối soát.
-5. Nếu có gia hạn giờ chốt khi bid sát hạn, thể hiện thời gian cuối cùng từ nguồn Auction; FE không tự suy đoán. Đây là quyết định nghiệp vụ cần chốt với nhóm Auction.
+## Kiểm chứng
 
-## Hợp đồng realtime đề nghị
-
-Auction tiếp tục phát `BidPlaced` vào room phiên để cập nhật giá. Notification phát `NotificationCreated` vào room **user đã xác thực** sau khi lưu in-app. FE dùng event để làm mới chuông và hiển thị cảnh báo; sau reconnect gọi `GET /api/v1/notifications/me` và trạng thái phiên. `notificationId/sourceEventId` dùng khử trùng lặp trên FE. Không đưa danh sách người tham gia, email hoặc token vào event room chung.
-
-**PASS:** Buyer bị vượt giá khi đang ở trang khác nhận cảnh báo trực tiếp; khi offline thấy cùng bản ghi sau mở lại; mọi bid vẫn đúng DB và chỉ có một thông báo logic cho một sự kiện.
+Tạo hai Buyer thử trên FE server, đặt giá liên tiếp. Đối chiếu bid DB, outbox `Sent`, Notification `sourceEventId`, đúng `userId` và quả chuông Buyer bị vượt. Tắt mạng rồi kết nối lại: thông báo vẫn còn. Ghi độ trễ riêng cho cảnh báo trực tiếp; FE/Gateway còn cần nối hub cá nhân. Không đánh dấu email hoặc Push PASS khi chưa có delivery và thiết bị/hộp thư thật.

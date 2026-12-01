@@ -8,10 +8,13 @@ public sealed class UserNotificationRecipientResolver(HttpClient http, IConfigur
 {
     public async Task<string?> ResolveAsync(Guid userId, CancellationToken ct = default)
     {
-        var key = config["Services:User:NotificationContactKey"] ?? config["INTERNAL_SERVICE_SECRET"] ?? config["InternalSecurity:ServiceKey"];
+        var key = config["INTERNAL_SERVICE_SECRET"] ?? config["InternalSecurity:ServiceKey"];
         if (string.IsNullOrWhiteSpace(key)) throw new HttpRequestException("Recipient service authentication is not configured.");
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"api/v1/users/{userId}/notification-contacts");
-        request.Headers.Add("X-Notification-Contact-Key", key);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/internal/users/contact-info")
+        {
+            Content = JsonContent.Create(new { userId })
+        };
+        request.Headers.Add("X-Internal-Service-Key", key);
         using var response = await http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();

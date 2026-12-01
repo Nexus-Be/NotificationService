@@ -1,14 +1,14 @@
-# Yêu cầu cho FulfillmentService
+# Bàn giao Fulfillment: thông báo giao vận
 
-## Lệch hợp đồng hiện thấy
+Cập nhật theo `dev` ngày 30/11/2026. Container local đang dùng `NOTIFICATION_SERVICE_URL=http://localhost:8007`; địa chỉ này trỏ về container Fulfillment nên không tới Notification. Code có `SendShipmentEventAsync` cho route typed `/api/v1/notifications/shipment-events`, nhưng GHN webhook và ShipmentService hiện gọi `SendDeliveryAlertAsync` qua route generic `in-app` và không truyền `sourceEventId` ổn định.
 
-`origin/dev` có client `SendShipmentEventAsync` trỏ `/api/v1/notifications/shipment-events`, nhưng chưa thấy production caller dùng nó. GHN webhook/simulation đang gọi `SendDeliveryAlertAsync` qua `/api/v1/notifications/in-app`; đường generic này chưa thấy `sourceEventId` nên retry có thể tạo trùng. Nhãn `OrderCompleted` được dùng ngay lúc GHN báo `Delivered`, trước khi Buyer xác nhận nhận hàng.
+## Việc cần xử lý ở Fulfillment
 
-## Cần phía Fulfillment
+1. Đổi URL runtime theo môi trường: trong cùng Docker network dùng `http://notification-service:8007`; trên server dùng URL Notification của môi trường server. Kiểm tra từ **bên trong container**, sau đó tạo event thật.
+2. Chọn một đường phát cho mỗi trạng thái GHN. Ưu tiên `shipment-events` typed sau khi trạng thái đã commit, mang `shipmentId`, `orderId`, Buyer/Seller ID, trạng thái chuẩn hóa, `sourceEventId` và trace. Dừng đường generic tương ứng để không tạo hai chuông.
+3. Webhook GHN lặp/out-of-order phải giữ một thông báo logic và không làm trạng thái lùi. `Delivered` là hãng giao báo giao xong; `OrderCompleted` là kết luận của Commerce theo chính sách. Không gán hai ý nghĩa này cùng một event.
+4. Giao thất bại, hoàn hàng hoặc cần Seller xử lý là sự kiện cần email + in-app. Trạng thái đang chuyển hàng là in-app. Thông báo chỉ gửi cho người liên quan.
 
-1. Sau khi trạng thái GHN được kiểm tra, lưu và commit, phát một event vận chuyển typed với `shipmentId/orderId`, `sourceVersion` hoặc mã webhook, trạng thái chuẩn hóa, Buyer/Seller IDs, thời điểm, `sourceEventId`, `traceId`.
-2. Chọn **một** đường phát chính cho cùng sự kiện: chuyển sang `shipment-events` nếu contract Notification hỗ trợ đầy đủ; ngừng phát song song generic in-app để tránh hai chuông. Ghi outbox/retry sau commit, xử lý webhook lặp/out-of-order.
-3. Phân biệt `Delivered` (GHN giao tới nơi) với `OrderCompleted` (Commerce hoàn tất theo chính sách). Chỉ Commerce hoặc owner được thống nhất phát sự kiện OrderCompleted.
-4. Đối chiếu trạng thái cần hành động: giao thất bại, hoàn hàng, cần Seller xử lý; xác định email + in-app. Đang vận chuyển/đang giao: in-app.
+## Kiểm chứng
 
-**PASS:** một webhook GHN lặp nhiều lần vẫn một thông báo logic; thứ tự trạng thái không lùi; Buyer/Seller thấy đúng thông tin và link đơn.
+Chạy GHN sandbox hoặc mô phỏng callback hợp lệ, đối chiếu DB Fulfillment, một receipt Notification cho mỗi trạng thái, quả chuông Buyer/Seller và email quan trọng. Gửi lại cùng webhook không được tạo thông báo mới.
