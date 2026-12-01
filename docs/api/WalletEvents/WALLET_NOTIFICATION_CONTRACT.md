@@ -43,6 +43,8 @@ Chấp nhận `Approved`, `Rejected`, `Completed`, `Failed`. Không nhận `Pend
 
 Type trả ra: `WithdrawalResult`, DB integer **25**. Thông báo thuộc recipientUserId.
 
+Sự kiện `Completed` tạo thông báo trong app và một lượt gửi email đến địa chỉ đã xác minh của chủ yêu cầu. Email dùng mã yêu cầu, thời gian xác nhận và mã chuyển khoản nếu có. Worker hiện có gửi email sau khi lưu bản ghi. Sự kiện được gửi lại dùng cùng thông báo và lượt gửi email. Các trạng thái khác chỉ tạo thông báo trong app.
+
 ## 2. Biến động cọc của Wallet
 
 ```json

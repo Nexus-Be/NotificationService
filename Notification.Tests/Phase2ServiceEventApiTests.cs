@@ -163,7 +163,7 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
     [InlineData("Rejected")]
     [InlineData("Completed")]
     [InlineData("Failed")]
-    public async Task Withdrawal_ActualCallerShapePersistsPrivateInApp(string status)
+    public async Task Withdrawal_CreatesInAppAndQueuesEmailOnlyAfterCompletion(string status)
     {
         var r = Withdrawal(status);
         var response = await _http.PostAsJsonAsync(Route("withdrawal-events"), r);
@@ -177,8 +177,23 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         Assert.Contains(status, n.Payload!);
         if (status is "Rejected" or "Failed") Assert.Contains(r.DisplayReason!, n.Body!);
         else Assert.DoesNotContain(r.DisplayReason!, n.Body!);
-        Assert.Single(await db.NotificationDeliveries.ToListAsync());
-        Assert.Equal(ChannelType.InApp, (await db.NotificationDeliveries.SingleAsync()).ChannelCode);
+        var deliveries = await db.NotificationDeliveries.ToListAsync();
+        var inbox = Assert.Single(deliveries, delivery => delivery.ChannelCode == ChannelType.InApp);
+        Assert.Equal(DeliveryStatus.Sent, inbox.Status);
+        if (status == "Completed")
+        {
+            var email = Assert.Single(deliveries, delivery => delivery.ChannelCode == ChannelType.Email);
+            Assert.Equal(DeliveryStatus.Pending, email.Status);
+            Assert.Equal($"user:{r.RecipientUserId:D}", email.Destination);
+            Assert.Equal("Rút tiền thành công", email.SubjectOverride);
+            Assert.Contains(r.WithdrawalId.ToString("D"), email.BodyOverride);
+            Assert.Contains(r.TransactionId!, email.BodyOverride);
+            Assert.DoesNotContain(r.DisplayReason!, email.BodyOverride);
+        }
+        else
+        {
+            Assert.Single(deliveries);
+        }
         Assert.Equal(AuditAction.ServiceEventAccepted, (await db.AuditLogs.SingleAsync()).Action);
     }
 
@@ -288,7 +303,9 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         var afterDelete = await _http.PostAsJsonAsync(Route("withdrawal-events"), r);
         Assert.True((await afterDelete.Content.ReadFromJsonAsync<ServiceEventResponse>())!.IsReplay);
         Assert.Single(await db.Notifications.IgnoreQueryFilters().ToListAsync());
-        Assert.Single(await db.NotificationDeliveries.ToListAsync());
+        var deliveries = await db.NotificationDeliveries.ToListAsync();
+        Assert.Equal(2, deliveries.Count);
+        Assert.Single(deliveries, delivery => delivery.ChannelCode == ChannelType.Email);
         Assert.Single(await db.AuditLogs.ToListAsync());
     }
 
@@ -456,7 +473,9 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_phase2_audit ON \"AuditLogs\"");
         Assert.Equal(HttpStatusCode.OK, (await _http.PostAsJsonAsync(Route("withdrawal-events"), r)).StatusCode);
         Assert.Single(await db.Notifications.ToListAsync());
-        Assert.Single(await db.NotificationDeliveries.ToListAsync());
+        var deliveries = await db.NotificationDeliveries.ToListAsync();
+        Assert.Equal(2, deliveries.Count);
+        Assert.Single(deliveries, delivery => delivery.ChannelCode == ChannelType.Email);
     }
     [PostgresTheory]
     [InlineData("PRODUCT_APPROVED", "ProductApproved")]
@@ -496,7 +515,9 @@ public sealed class Phase2ServiceEventApiTests : IAsyncLifetime
         Assert.Equal(original.NotificationId, replay.NotificationId);
         await using var db = Db();
         Assert.Single(await db.Notifications.ToListAsync());
-        Assert.Single(await db.NotificationDeliveries.ToListAsync());
+        var deliveries = await db.NotificationDeliveries.ToListAsync();
+        Assert.Equal(2, deliveries.Count);
+        Assert.Single(deliveries, delivery => delivery.ChannelCode == ChannelType.Email);
     }
     private static WithdrawalEventRequest Withdrawal(string status) => new($"withdrawal:{Guid.NewGuid():D}:{status}",
         Guid.NewGuid(), Guid.NewGuid(), status, DateTimeOffset.UtcNow, "Lý do được phép hiển thị", "BANK-TEST", "phase2");

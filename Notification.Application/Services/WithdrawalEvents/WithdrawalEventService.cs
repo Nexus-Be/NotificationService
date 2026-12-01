@@ -1,5 +1,7 @@
 namespace Notification.Application.Services.WithdrawalEvents;
 
+using System.Globalization;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -11,8 +13,7 @@ using Notification.Domain.Enums;
 using Notification.Domain.Exceptions;
 
 /// <summary>
-/// Creates the in-app notice for a confirmed withdrawal result. A repeated source event returns the stored notification instead of a second one;
-/// the same source event with different content is a conflict.
+/// Records the withdrawal result and queues an email after the transfer is confirmed.
 /// </summary>
 public sealed class WithdrawalEventService(INotificationDbContext db, TimeProvider time) : IWithdrawalEventService
 {
@@ -54,9 +55,14 @@ public sealed class WithdrawalEventService(INotificationDbContext db, TimeProvid
         }
 
         var (title, body) = Describe(request.Status, request.DisplayReason);
-        var channel = await db.NotificationChannels.AsNoTracking()
-            .SingleOrDefaultAsync(c => c.Code == ChannelType.InApp && !c.IsDeleted, ct)
+        var completed = request.Status == "Completed";
+        var channels = await db.NotificationChannels.AsNoTracking()
+            .Where(c => !c.IsDeleted && (c.Code == ChannelType.InApp || (completed && c.Code == ChannelType.Email)))
+            .ToListAsync(ct);
+        var channel = channels.SingleOrDefault(c => c.Code == ChannelType.InApp)
             ?? throw new DomainException("CHANNEL_NOT_FOUND", "In-app channel was not found.", 409);
+        var email = channels.SingleOrDefault(c => c.Code == ChannelType.Email);
+        var emailEnabled = email is { IsDisabled: false };
         var optedOut = await db.NotificationPreferences.AsNoTracking().AnyAsync(p =>
             p.UserId == request.RecipientUserId && p.NotificationType == NotificationType.WithdrawalResult &&
             p.ChannelCode == ChannelType.InApp && p.IsDisabled && !p.IsDeleted, ct);
@@ -66,8 +72,9 @@ public sealed class WithdrawalEventService(INotificationDbContext db, TimeProvid
         var row = new NotificationRecord
         {
             Id = Guid.NewGuid(), UserId = request.RecipientUserId, SourceEventId = sourceEventId,
-            NotificationType = NotificationType.WithdrawalResult, ChannelScope = ChannelScope.Specific,
-            Title = title, Body = body, Status = NotificationStatus.Completed,
+            NotificationType = NotificationType.WithdrawalResult,
+            ChannelScope = email is null ? ChannelScope.Specific : ChannelScope.All,
+            Title = title, Body = body, Status = emailEnabled ? NotificationStatus.Pending : NotificationStatus.Completed,
             IsInboxVisible = visible, IsRead = !visible,
             Payload = JsonSerializer.Serialize(new
             {
@@ -83,12 +90,53 @@ public sealed class WithdrawalEventService(INotificationDbContext db, TimeProvid
             Destination = request.RecipientUserId.ToString(), Status = visible ? DeliveryStatus.Sent : DeliveryStatus.Skipped,
             AttemptCount = 1, LastAttemptAt = now, RowVersion = 1, CreatedAt = now, UpdatedAt = now
         });
+        if (email is not null)
+        {
+            db.NotificationDeliveries.Add(new NotificationDelivery
+            {
+                Id = Guid.NewGuid(), NotificationId = row.Id, ChannelCode = ChannelType.Email,
+                Destination = $"user:{request.RecipientUserId:D}",
+                Status = emailEnabled ? DeliveryStatus.Pending : DeliveryStatus.Skipped,
+                ErrorCode = emailEnabled ? null : "CHANNEL_DISABLED",
+                SubjectOverride = title,
+                BodyOverride = RenderReceipt(request.WithdrawalId, confirmedAt, request.TransactionId),
+                RowVersion = 1, CreatedAt = now, UpdatedAt = now
+            });
+        }
         db.AddAuditLog(AuditAction.ServiceEventAccepted, nameof(NotificationRecord), row.Id.ToString(),
             newValues: new { Source = "wallet", SourceEventId = sourceEventKey, Type = NotificationType.WithdrawalResult.ToString(), Visible = visible },
             traceId: request.TraceId);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new WithdrawalEventResponse(sourceEventKey, false, row.Id);
+    }
+
+    private static string RenderReceipt(Guid withdrawalId, DateTimeOffset confirmedAt, string? reference)
+    {
+        var localTime = confirmedAt.ToOffset(TimeSpan.FromHours(7))
+            .ToString("HH:mm, dd/MM/yyyy", CultureInfo.InvariantCulture);
+        var transferReference = string.IsNullOrWhiteSpace(reference)
+            ? string.Empty
+            : $"<p><strong>Mã chuyển khoản</strong><br>{WebUtility.HtmlEncode(reference)}</p>";
+
+        return $"""
+            <!doctype html>
+            <html lang="vi">
+            <body style="margin:0;background:#eff4f8;color:#17243b;font-family:Arial,sans-serif">
+              <main style="max-width:540px;margin:auto;padding:24px">
+                <div style="padding:24px;border-radius:12px;background:#fff">
+                  <p style="color:#065c78;font-weight:bold">Ví Nexus</p>
+                  <h1 style="font-size:24px">Rút tiền thành công</h1>
+                  <p>Khoản rút tiền của bạn đã được chuyển đến tài khoản ngân hàng đã đăng ký.</p>
+                  <p><strong>Mã yêu cầu rút tiền</strong><br>{withdrawalId:D}</p>
+                  <p><strong>Thời gian xác nhận</strong><br>{localTime} (UTC+7)</p>
+                  {transferReference}
+                  <p>Mở Ví Nexus để xem chi tiết yêu cầu rút tiền.</p>
+                </div>
+              </main>
+            </body>
+            </html>
+            """;
     }
 
     private static (string Title, string Body) Describe(string status, string? reason) => status switch
