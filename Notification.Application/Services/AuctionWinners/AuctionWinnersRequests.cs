@@ -19,4 +19,5 @@ public sealed record CreateAuctionWinnerRequest
     [Required] public DateTimeOffset? SettledAt { get; init; }
     [Required] public DateTimeOffset? PaymentDeadline { get; init; }
     [StringLength(100)] public string? TraceId { get; init; }
+    public bool SkipEmail { get; init; }
 }

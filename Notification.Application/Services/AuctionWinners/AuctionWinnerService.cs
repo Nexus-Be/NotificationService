@@ -34,7 +34,7 @@ public sealed class AuctionWinnerService(INotificationDbContext db,TimeProvider 
         var email = r.WinnerEmail.Trim().ToLowerInvariant(); var name = string.IsNullOrWhiteSpace(r.WinnerFullName) ? "Customer" : r.WinnerFullName.Trim(); var title = r.AuctionTitle.Trim();
         var settled = Utc(r.SettledAt.Value); var deadline = Utc(r.PaymentDeadline.Value);
         var proof = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
-        { auction,result,bid,user,r.SellerUserId,r.OrderId,email,name,title,Amount = r.WinningAmount.Value.ToString("0.00",CultureInfo.InvariantCulture),Currency = "VND",settled,deadline }))));
+        { auction,result,bid,user,r.SellerUserId,r.OrderId,email,name,title,Amount = r.WinningAmount.Value.ToString("0.00",CultureInfo.InvariantCulture),Currency = "VND",settled,deadline,r.SkipEmail }))));
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
         await Lock("winner-event:" + id.ToString("N"),cancellationToken);
         var old = await db.AuctionWinnerDispatches.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(x => x.Id == id,cancellationToken);
@@ -56,7 +56,7 @@ public sealed class AuctionWinnerService(INotificationDbContext db,TimeProvider 
             .Select(p => p.ChannelCode).ToListAsync(cancellationToken);
         string? Policy(ChannelType c) => channels.Single(x => x.Code == c).IsDisabled ? "CHANNEL_DISABLED" :
             !mandatory.Contains((NotificationType.AuctionWon,c)) && preferences.Contains(c) ? "PREFERENCE_DISABLED" : null;
-        var inAppError = Policy(ChannelType.InApp); var emailError = Policy(ChannelType.Email); var pushError = Policy(ChannelType.Push);
+        var inAppError = Policy(ChannelType.InApp); var emailError = r.SkipEmail ? "SECOND_CHANCE_ALREADY_NOTIFIED" : Policy(ChannelType.Email); var pushError = Policy(ChannelType.Push);
         var devices = pushError is not null ? new List<Guid>() : await db.DeviceTokens.AsNoTracking().Where(d => d.UserId == user && d.IsActive && !d.IsDeleted)
             .OrderBy(d => d.Id).Select(d => d.Id).Take(101).ToListAsync(cancellationToken);
         pushError ??= devices.Count == 0 ? "PUSH_NO_ACTIVE_DEVICES" : devices.Count > 100 ? "PUSH_DEVICE_LIMIT" : null;
@@ -70,7 +70,8 @@ public sealed class AuctionWinnerService(INotificationDbContext db,TimeProvider 
             Id = Guid.NewGuid(),UserId = user,SourceEventId = id,TemplateId = pushTemplate.Id,NotificationType = NotificationType.AuctionWon,ChannelScope = ChannelScope.All,
             Title = TemplateRenderer.Render(pushTemplate.SubjectTemplate,data,false,500),Body = TemplateRenderer.Render(pushTemplate.BodyTemplate,data,false,4000),
             Payload = JsonSerializer.Serialize(new { type = "AuctionWon",auctionId = auction,resultId = result,winningBidId = bid,orderId = r.OrderId,
-                winningAmount = r.WinningAmount.Value,currency = "VND",settledAt = settled,paymentDeadline = deadline }),
+                winningAmount = r.WinningAmount.Value,currency = "VND",settledAt = settled,paymentDeadline = deadline,
+                skipEmail = r.SkipEmail ? true : (bool?)null }),
             IsInboxVisible = visible,IsRead = !visible,ReadAt = visible ? null : now,IsDeleted = hidden,DeletedAt = hidden ? now : null,
             Status = emailError is null || pushError is null ? NotificationStatus.Pending : NotificationStatus.Completed,CreatedAt = now,UpdatedAt = now
         };

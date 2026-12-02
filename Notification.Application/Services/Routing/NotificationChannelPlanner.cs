@@ -13,21 +13,50 @@ public static class NotificationChannelPlanner
 {
     public static bool IsImportant(NotificationType type, string? payload = null)
     {
-        if (type == NotificationType.OrderShipped)
+        if (type is NotificationType.SecurityAlert or NotificationType.WalletTopup or NotificationType.AuctionWinnerOffer)
+            return true;
+
+        return type switch
         {
-            try { using var json = JsonDocument.Parse(payload ?? "{}");
-                return json.RootElement.TryGetProperty("status", out var status) &&
-                    status.GetString()?.Replace("_", "").ToUpperInvariant() is "DELIVERED" or "DELIVERYFAILED" or "RETURNING" or "RETURNED" or "CANCELLED";
-            } catch (JsonException) { return false; }
+            NotificationType.WithdrawalResult =>
+                HasStringProperty(payload, "status", "Completed"),
+            NotificationType.OrderCompleted =>
+                HasStringProperty(payload, "audience", "Seller"),
+            NotificationType.OrderPaid =>
+                HasStringProperty(payload, "orderKind", "Auction")
+                && HasStringProperty(payload, "audience", "Seller"),
+            NotificationType.AuctionWon =>
+                !HasStringProperty(payload, "status", "AwaitingSellerApproval")
+                && !HasTrueProperty(payload, "skipEmail"),
+            _ => false
+        };
+    }
+
+    private static bool HasStringProperty(string? payload, string propertyName, string expectedValue)
+    {
+        if (string.IsNullOrWhiteSpace(payload)) return false;
+        try
+        {
+            using var json = JsonDocument.Parse(payload);
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty(propertyName, out var prop)
+                && prop.ValueKind == JsonValueKind.String
+                && string.Equals(prop.GetString(), expectedValue, StringComparison.OrdinalIgnoreCase);
         }
-        return type is NotificationType.SecurityAlert or NotificationType.ReputationPenalty or NotificationType.OrderPaid
-            or NotificationType.OrderDecision or NotificationType.OrderRefunded or NotificationType.OrderCompleted
-            or NotificationType.OrderSellerSettled or NotificationType.OrderPaymentExpired or NotificationType.OrderBuyerCancelled
-            or NotificationType.AuctionWon or NotificationType.AuctionCancelled or NotificationType.AuctionPaymentTimedOut
-            or NotificationType.AuctionSellerResult or NotificationType.AuctionFailed or NotificationType.AuctionWinnerOffer
-            or NotificationType.AuctionReserveApprovalNeeded or NotificationType.AuctionReserveRestriction
-            or NotificationType.AuctionDeposit or NotificationType.WithdrawalResult or NotificationType.WalletTopup
-            or NotificationType.ProductBannedByReport or NotificationType.ProductBanned or NotificationType.ProductSuspended or NotificationType.ProductRejected;
+        catch (JsonException) { return false; }
+    }
+
+    private static bool HasTrueProperty(string? payload, string propertyName)
+    {
+        if (string.IsNullOrWhiteSpace(payload)) return false;
+        try
+        {
+            using var json = JsonDocument.Parse(payload);
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                && json.RootElement.TryGetProperty(propertyName, out var prop)
+                && prop.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException) { return false; }
     }
 
     public static async Task ApplyAsync(INotificationDbContext db, IReadOnlyList<NotificationRecord> records,
