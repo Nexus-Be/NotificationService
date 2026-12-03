@@ -8,6 +8,15 @@ using Notification.Application.Common.Models;
 
 public interface IUserNotificationService
 {
+    Task<InAppNotificationItemResponse?> CreateInAppNotificationAsync(
+        CreateInAppNotificationRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<InAppNotificationItemResponse> GetNotificationAsync(Guid userId, Guid id, CancellationToken cancellationToken = default);
+
+    Task<NotificationDto> SetReadStateAsync(Guid userId, Guid id, SetNotificationReadStateRequest request, CancellationToken cancellationToken = default);
+
     Task<NotificationDto?> MarkAsReadAsync(
         Guid userId,
         Guid notificationId,
@@ -21,6 +30,7 @@ public interface IUserNotificationService
     );
 
     Task RevokeDeviceAsync(
+        Guid userId,
         string token,
         CancellationToken cancellationToken = default
     );
@@ -41,6 +51,8 @@ public interface IUserNotificationService
         GetMyNotificationsRequest request,
         CancellationToken cancellationToken = default
     );
+
+    Task<int> GetUnreadCountAsync(Guid userId, CancellationToken cancellationToken = default);
 
     Task<BatchMarkReadResult> MarkNotificationsAsReadAsync(
         Guid userId,

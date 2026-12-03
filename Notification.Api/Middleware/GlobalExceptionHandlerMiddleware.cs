@@ -35,6 +35,11 @@ public sealed class GlobalExceptionHandlerMiddleware
 
         var (statusCode, errorCode, title, detail) = exception switch
         {
+            BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => (
+                StatusCodes.Status413PayloadTooLarge,
+                "REQUEST_BODY_TOO_LARGE",
+                "Content too large",
+                "Request body exceeds the allowed size."),
             BusinessRuleValidationException bve => (
                 bve.StatusCode,
                 bve.ErrorCode,
@@ -76,16 +81,29 @@ public sealed class GlobalExceptionHandlerMiddleware
 
         var problemDetails = new
         {
-            type = $"https://tools.ietf.org/html/rfc9110#section-{(statusCode >= 500 ? "15.6.1" : "15.5.1")}",
+            type = GetRfcType(statusCode),
             title,
             status = statusCode,
             errorCode,
             detail,
-            traceId
+            traceId,
+            timestamp = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
         };
 
         await context.Response.WriteAsync(JsonSerializer.Serialize(problemDetails));
     }
+
+    private static string GetRfcType(int statusCode) => statusCode switch
+    {
+        StatusCodes.Status400BadRequest => "https://tools.ietf.org/html/rfc9110#section-15.5.1",
+        StatusCodes.Status401Unauthorized => "https://tools.ietf.org/html/rfc9110#section-15.5.3",
+        StatusCodes.Status403Forbidden => "https://tools.ietf.org/html/rfc9110#section-15.5.4",
+        StatusCodes.Status404NotFound => "https://tools.ietf.org/html/rfc9110#section-15.5.5",
+        StatusCodes.Status409Conflict => "https://tools.ietf.org/html/rfc9110#section-15.5.10",
+        StatusCodes.Status413PayloadTooLarge => "https://tools.ietf.org/html/rfc9110#section-15.5.14",
+        StatusCodes.Status429TooManyRequests => "https://tools.ietf.org/html/rfc9110#section-15.5.21",
+        _ => "https://tools.ietf.org/html/rfc9110#section-15.6.1"
+    };
 
     private static string GetStatusTitle(int statusCode, string fallback) => statusCode switch
     {
